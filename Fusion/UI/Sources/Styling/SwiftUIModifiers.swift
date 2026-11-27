@@ -187,6 +187,51 @@ public struct SwipeToDismiss: ViewModifier {
 	}
 }
 
+// MARK: - Swipe Back
+
+#if os(iOS)
+private final class SwipeBackView: UIView {
+	
+	private weak var pushedController: UIViewController?
+	
+	var isSwipeBackAllowed: Bool = true {
+		didSet {
+			guard oldValue != isSwipeBackAllowed else { return }
+			pushedController?.isSwipeBackEnabled = isSwipeBackAllowed
+		}
+	}
+	
+	override func didMoveToWindow() {
+		super.didMoveToWindow()
+		
+		guard window != nil else {
+			pushedController?.isSwipeBackEnabled = true
+			return
+		}
+		
+		let host = sequence(first: self as UIResponder, next: \.next).first { $0 is UIViewController } as? UIViewController
+		pushedController = host.flatMap { sequence(first: $0, next: \.parent).first { $0.parent is UINavigationController } }
+		pushedController?.isSwipeBackEnabled = isSwipeBackAllowed
+	}
+}
+
+private struct SwipeBackBridge: UIViewRepresentable {
+	
+	let isEnabled: Bool
+	
+	func makeUIView(context: Context) -> SwipeBackView {
+		let view = SwipeBackView()
+		view.isUserInteractionEnabled = false
+		view.isHidden = true
+		return view
+	}
+	
+	func updateUIView(_ view: SwipeBackView, context: Context) {
+		view.isSwipeBackAllowed = isEnabled
+	}
+}
+#endif
+
 /// A view modifier that enables tap-to-dismiss functionality for the first responder.
 /// When the user taps anywhere on the view, it will automatically resign the current first responder,
 /// which is commonly used to dismiss the keyboard when tapping outside of text fields.
@@ -251,6 +296,19 @@ public extension View {
 	func swipeToDismiss(direction: UIRectEdge = .bottom, threshold: CGFloat = 100, onDismiss: Callback? = nil) -> some View {
 		modifier(SwipeToDismiss(direction: direction, threshold: threshold, onDismiss: onDismiss))
 	}
+	
+#if os(iOS)
+	/// Blocks the interactive swipe back gesture of the pushed screen hosting this view.
+	///
+	/// The state follows `isDisabled` on every update, so it can block the gesture for a whole screen or just
+	/// for a moment (while submitting, for example). Nothing has to be restored, the state is discarded with the screen.
+	///
+	/// - Parameter isDisabled: Defines if the swipe back is blocked. Default is `true`.
+	/// - Returns: A modified view that controls the swipe back of its screen.
+	func disableSwipeBack(_ isDisabled: Bool = true) -> some View {
+		background(SwipeBackBridge(isEnabled: !isDisabled).frame(width: 0, height: 0))
+	}
+#endif
 	
 	/// Enables tap-to-dismiss functionality for the first responder.
 	///

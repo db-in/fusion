@@ -33,13 +33,29 @@ private final class SwipeBackGestureDelegate: NSObject, UIGestureRecognizerDeleg
 	}
 	
 	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-		guard let navigation else { return false }
-		return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+		guard
+			let navigation,
+			navigation.viewControllers.count > 1,
+			navigation.transitionCoordinator == nil
+		else { return false }
+		return navigation.topViewController?.isSwipeBackEnabled ?? true
 	}
 }
 
 private struct SwipeBackKeys {
 	static var delegate: UInt8 = 0
+	static var isEnabled: UInt8 = 0
+}
+
+public extension UIViewController {
+	
+	/// Defines if the interactive swipe back gesture can pop this controller while it is the top of its navigation.
+	/// It lives with the controller, so there is nothing to restore once it is popped. The default is `true`.
+	/// - Important: Honored by the navigations configured with ``UINavigationController/enableSwipeBack()``.
+	var isSwipeBackEnabled: Bool {
+		get { objc_getAssociatedObject(self, &SwipeBackKeys.isEnabled) == nil }
+		set { objc_setAssociatedObject(self, &SwipeBackKeys.isEnabled, newValue ? nil : kCFBooleanFalse, .OBJC_ASSOCIATION_ASSIGN) }
+	}
 }
 #endif
 
