@@ -153,7 +153,7 @@ public enum PresentationStyle {
 				controller.embededInNavigation().presentOverWindow()
 			}
 		case .fullScreen:
-			controller.presentOverWindow(style: .fullScreen)
+			controller.presentOverWindow(style: .overFullScreen)
 		case .side(edge: let edge):
 			controller.presentOverWindow(from: edge.rtlSafe)
 		}
@@ -282,8 +282,8 @@ public struct UserFlow: Hashable {
 	///
 	/// - Parameters:
 	///   - withNavigation: Defines it a new navigation controller should be created for it. The default is `false`.
-	///   - style: Defines the modal presentation style. The default valus is `fullScreen`.
-	public func startAsModal(withNavigation: Bool = false, style: UIModalPresentationStyle = .fullScreen) {
+	///   - style: Defines the modal presentation style. The default value is `overFullScreen`.
+	public func startAsModal(withNavigation: Bool = false, style: UIModalPresentationStyle = .overFullScreen) {
 		(withNavigation ? mapped.embededInNavigation() : mapped).presentOverWindow(style: style)
 	}
 	
