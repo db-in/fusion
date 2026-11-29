@@ -50,7 +50,7 @@ private func presentFullscreenSample() {
 	let flow = UserFlow { _ in
 		FullscreenModalSampleContent().uiHost(cached: false)
 	}
-	flow.startAsModal(withNavigation: false, style: .fullScreen)
+	flow.startAsModal(withNavigation: false)
 }
 
 private func presentModalPreferredHeightSample() {
