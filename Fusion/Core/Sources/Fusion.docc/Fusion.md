@@ -4,6 +4,12 @@ Fusion is a Swift framework for Apple platforms that bundles the app plumbing mo
 
 Storage is the core of the framework. Every read and write goes through an in-memory cache first, and persistence runs either right away, on a background queue, or after a per-key throttle. Start with <doc:CheatSheet> if you are wiring Fusion into an app, or with <doc:ChoosingStorage> if you are picking where a value should live.
 
+## Website
+
+- [Fusion website](https://db-in.github.io/fusion/): overview, install and the two entry points
+- [Online documentation](https://db-in.github.io/fusion/docs/documentation/fusion/): this reference, published on GitHub Pages
+- [Benchmarks](https://db-in.github.io/fusion/benchmarks/): the live dashboard for every hot path
+
 ## Topics
 
 ### Storage
