@@ -32,6 +32,11 @@ if [ -n "$RUNNING" ]; then
     lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || break
     sleep 0.3
   done
+  STILL_RUNNING="$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null)"
+  if [ -n "$STILL_RUNNING" ]; then
+    kill -9 $STILL_RUNNING 2>/dev/null
+    sleep 0.5
+  fi
 fi
 
 cd "$ROOT" || exit 1

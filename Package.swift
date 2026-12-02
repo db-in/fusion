@@ -23,6 +23,7 @@ let package = Package(
 			name: "Fusion",
 			dependencies: [],
 			path: "Fusion",
+			exclude: ["Core/Sources/Fusion.docc"],
 			sources: ["Core/Sources", "UI/Sources"],
 			resources: [
 				.process("PrivacyInfo.xcprivacy")
