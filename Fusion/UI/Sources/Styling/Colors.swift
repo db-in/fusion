@@ -12,10 +12,49 @@ fileprivate extension CGFloat {
 	var normalized: Int { lroundf(Float(self * 255)) }
 }
 
+/// An 8-bit color snapshot with each channel stored as an integer from `0` to `255`.
+///
+/// `RGB` is the integer view of a `UIColor` after it has been resolved against a user interface style.
+/// Choose it when you need exact channel values, such as a hex string or a renderer that only accepts integers.
+/// Keep working with `UIColor` when the color must stay dynamic, keep its alpha, or follow light and dark mode.
+///
+/// ```text
+/// UIColor --resolved(with:)--> CIColor --(x 255, rounded)--> RGB
+/// ```
+///
+/// ## Usage
+///
+/// ```swift
+/// let accent = UIColor(hex: "#1E88E5")
+/// let channels = accent.rgb
+/// let red = channels.r
+/// let green = channels.g
+/// let blue = channels.b
+/// ```
+///
+/// ## Behind the scenes
+///
+/// 1. `UIColor.rgb` resolves the color against the current style and reads its `CIColor` components.
+/// 2. Each component is multiplied by 255 and rounded to the nearest integer with `lroundf`.
+/// 3. The three values are stored as plain `Int` fields.
+///
+/// ## Thread safety
+///
+/// `RGB` is an immutable value type and can be shared across threads. Creating one through `UIColor.rgb`
+/// reads the current interface style, so create it on the main thread.
+///
+/// - Complexity: O(1).
+/// - Important: The initializer is internal. Obtain an `RGB` through `UIColor.rgb`.
+/// - SeeAlso: `UIColor.rgb`, `UIColor.hexString`.
 public struct RGB {
 	
+	/// The red channel, from `0` to `255`.
 	public let r: Int
+	
+	/// The green channel, from `0` to `255`.
 	public let g: Int
+	
+	/// The blue channel, from `0` to `255`.
 	public let b: Int
 	
 	fileprivate init(ciColor: CIColor) {
@@ -31,27 +70,63 @@ public extension UIColor {
 	
 // MARK: - Properties
 	
-	/// Returns the RGB object for this color.
+	/// The color as integer RGB channels, resolved against the current interface style.
+	///
+	/// - Complexity: O(1).
+	/// - Important: The default style is read from `UIView.interfaceStyle`, so call this on the main thread.
 	var rgb: RGB { RGB(ciColor: CIColor(color: resolved())) }
 	
-	/// Returns the hexadecimal string for this color.
+	/// The color as an uppercase `#RRGGBB` string. The alpha is ignored.
+	///
+	/// The channels come from `UIColor.rgb`, so the output follows the current interface style.
+	///
+	/// ```swift
+	/// let hex = UIColor.systemBlue.hexString
+	/// ```
+	///
+	/// - Complexity: O(1).
 	var hexString: String {
 		let values = RGB(ciColor: CIColor(color: resolved()))
 		return String(format: "#%02lX%02lX%02lX", values.r, values.g, values.b)
 	}
 	
-	/// Returns the alpha for this color
+	/// The alpha component of the color, resolved against the current interface style.
+	///
+	/// - Complexity: O(1).
 	var alpha: CGFloat {
 		return CIColor(color: resolved()).alpha
 	}
 	
-	/// Returns the color in its opposite style mode from the current one used by the device settigns.
+	/// The color resolved to the opposite interface style of the current one.
+	///
+	/// The current style is read from `UIView.interfaceStyle`, which follows the key window. When it is `dark`, the light variant is returned.
+	/// In every other case, including an unspecified style, the dark variant is returned.
+	///
+	/// ```swift
+	/// let preview = UIColor.label.oppositeStyleMode
+	/// ```
+	///
+	/// - Complexity: O(1).
+	/// - Important: Reads the key window, so call it on the main thread.
 	var oppositeStyleMode: UIColor {
 		resolved(with: UIView.interfaceStyle == .dark ? .light : .dark)
 	}
 	
 // MARK: - Initializers
 	
+	/// Creates an opaque color from a hexadecimal string.
+	///
+	/// Both the six-digit `RRGGBB` form and the three-digit shorthand are accepted, with an optional `#` or `0x` prefix.
+	/// Shorthand digits are doubled, so `"f80"` becomes `"ff8800"`. Whitespace is not trimmed. Input that does not parse as hexadecimal yields black.
+	///
+	/// ```swift
+	/// let coral = UIColor(hex: "#FF7F50")
+	/// let short = UIColor(hex: "f80")
+	/// ```
+	///
+	/// - Parameter hex: The hexadecimal string.
+	/// - Complexity: O(n), where n is the number of characters in `hex`.
+	/// - Important: The alpha is always `1.0`. Only the last six digits are read, so longer values do not carry an alpha channel.
 	convenience init(hex: String) {
 		var normalized = hex.replacingOccurrences(of: "0x", with: "").replacingOccurrences(of: "#", with: "")
 		
@@ -79,10 +154,19 @@ public extension UIColor {
 
 // MARK: - Exposed Methods
 	
-	/// Resolves and return a color based on a specified user interface style
+	/// Resolves the color against a user interface style.
 	///
-	/// - Parameter style: The `UIUserInterfaceStyle` to resolve against.
+	/// On iOS 13 and later, this asks UIKit for the variant of a dynamic color that matches the style.
+	/// On earlier systems, the receiver is returned unchanged.
+	///
+	/// ```swift
+	/// let darkVariant = UIColor.systemBackground.resolved(with: .dark)
+	/// ```
+	///
+	/// - Parameter style: The `UIUserInterfaceStyle` to resolve against. Pass `nil` to return the receiver unchanged.
+	///   The default is `UIView.interfaceStyle`.
 	/// - Returns: A new `UIColor`.
+	/// - Important: The default value reads the key window, so call it on the main thread.
 	func resolved(with style: UIUserInterfaceStyle? = UIView.interfaceStyle) -> UIColor {
 		if #available(iOS 13.0, *) {
 			guard let validStyle = style else { return self }
@@ -92,21 +176,36 @@ public extension UIColor {
 		}
 	}
 	
-	/// Returns the resulted CGColor with a given style.
+	/// Returns the `CGColor` of the color resolved against a style.
 	///
-	/// - Parameter style: A given style. By default its value is ``UIView.interfaceStyle``
-	/// - Returns: The resulting CGColor.
+	/// - Parameter style: The style to resolve against. Pass `nil` to use the receiver's `cgColor` unchanged.
+	///   The default is `UIView.interfaceStyle`.
+	/// - Returns: The resulting `CGColor`.
+	/// - Complexity: O(1).
+	/// - Important: The default value reads the key window, so call it on the main thread.
 	func cgResolved(with style: UIUserInterfaceStyle? = UIView.interfaceStyle) -> CGColor {
 		guard let validStyle = style else { return cgColor }
 		return resolved(with: validStyle).cgColor
 	}
 	
-	/// Creates an interpolation/transition between 2 colors given a percentage.
+	/// Blends this color toward another color in RGB space.
+	///
+	/// Each channel is interpolated as `from + (to - from) * percentage`, and the alpha is interpolated the same way.
+	/// Values of `percentage` outside `0...1` extrapolate instead of clamping.
+	///
+	/// ```swift
+	/// let midpoint = UIColor.red.interpolated(toColor: .blue, percentage: 0.5)
+	/// ```
 	///
 	/// - Parameters:
 	///   - toColor: The color to transition to.
-	///   - percentage: The percentage in the range of [0-1].
+	///   - percentage: The percentage in the range of `0...1`.
 	/// - Returns: The resulting interpolation.
+	/// Performance: `testColorInterpolation` measured about 5.6 µs per call on iPhone 17 (iOS baseline). Each `rgb` and `alpha` read resolves the color again, and this method performs five of those reads.
+	/// For per-frame animation, resolve both colors once and blend the cached values yourself.
+	///
+	/// - Complexity: O(1).
+	/// - Important: Channels are read as 8-bit integers (see ``RGB``), so the result is quantized to steps of `1/255`.
 	func interpolated(toColor: UIColor, percentage: CGFloat) -> UIColor {
 		let fromRGB = rgb
 		let toRGB = toColor.rgb
@@ -119,10 +218,20 @@ public extension UIColor {
 		)
 	}
 	
-	/// Adjusts the color by making it darker. A value of 0.0 leaves the color unchanged, while a value of 1.0 results in full darkness.
+	/// Returns a darker version of the color by subtracting a fixed amount from each RGB channel.
 	///
-	/// - Parameter factor: A CGFloat value representing the amount by which to darken the color.
+	/// A factor of `0` leaves the color unchanged. Channels stop at zero, so a factor of `1` or more produces black with the original alpha.
+	/// If the color cannot be read as RGB, the receiver is returned.
+	///
+	/// ```swift
+	/// let shadow = UIColor.systemTeal.darker(by: 0.2)
+	/// ```
+	///
+	/// - Parameter factor: The amount, on the `0...1` channel scale, to subtract from each channel.
 	/// - Returns: A darker version of the original color.
+	/// Performance: `testColorDarker` measured about 273 ns per call on iPhone 17 (iOS baseline). The method reads the stored channels without resolving the color, so it does not touch the key window.
+	///
+	/// - Complexity: O(1).
 	func darker(by factor: CGFloat) -> UIColor {
 		var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
 		guard getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return self }
@@ -134,14 +243,22 @@ public extension UIColor {
 		return UIColor(red: newRed, green: newGreen, blue: newBlue, alpha: alpha)
 	}
 	
-	/// Adjusts the color by modifying its saturation and brightness. Positive values increase, while negative values decrease.
-	/// Value of 0.0 keeps it unchanged.
+	/// Adjusts the color by shifting its hue, saturation, and brightness.
+	///
+	/// Positive values increase a component and negative values decrease it. A value of `0.0` keeps that component unchanged.
+	/// Saturation and brightness are clamped to `0...1`. The hue is wrapped with `truncatingRemainder(dividingBy: 1)`, so a sum that falls below zero stays negative.
+	/// The alpha is preserved. If the color cannot be read in HSB, the receiver is returned.
+	///
+	/// ```swift
+	/// let muted = UIColor.systemOrange.adjust(saturation: -0.2, brightness: 0.1)
+	/// ```
 	///
 	/// - Parameters:
-	///   - saturation: A CGFloat value representing the change in HUE. Default is 0.0, which means no change. Values can be between [-1.0, 1.0].
-	///   - saturation: A CGFloat value representing the change in saturation. Default is 0.0.
-	///   - brightness: A CGFloat value representing the change in brightness. Default is 0.0.
+	///   - hue: The change in hue. Default is `0.0`, which means no change.
+	///   - saturation: The change in saturation. Default is `0.0`.
+	///   - brightness: The change in brightness. Default is `0.0`.
 	/// - Returns: An adjusted version of the original color.
+	/// - Complexity: O(1).
 	func adjust(hue: CGFloat = 0.0, saturation: CGFloat = 0.0, brightness: CGFloat = 0.0) -> UIColor {
 		var currentHue: CGFloat = 0, currentSaturation: CGFloat = 0, currentBrightness: CGFloat = 0, alpha: CGFloat = 0
 		guard getHue(&currentHue, saturation: &currentSaturation, brightness: &currentBrightness, alpha: &alpha) else { return self }
@@ -153,42 +270,63 @@ public extension UIColor {
 		return UIColor(hue: newHue, saturation: newSaturation, brightness: newBrightness, alpha: alpha)
 	}
 	
-	/// Retrieves a `UIColor` by name, with optional caching and bundle hinting.
+	/// Retrieves a `UIColor` by name from the asset catalogs, with an optional in-memory cache.
 	///
-	/// This function attempts to load a color resource by its name from a specified bundle,
-	/// with the option to cache the result for future use. If the color is not found in the
-	/// specified bundle, it falls back to searching all available bundles.
+	/// The lookup tries `bundleHint` first, then every bundle in `Bundle.allAvailable`, then the main bundle.
+	/// If no color matches, the result is `.black`.
+	///
+	/// When `allowCache` is `true`, the first color found is stored under the key `UIColor-<name>` and returned on later calls.
+	/// The key does not include `bundleHint` or `trait`, so a later call with a different trait returns the color that the first call cached.
+	///
+	/// ```swift
+	/// let surface = UIColor.anyColor(named: "Surface")
+	/// ```
 	///
 	/// - Parameters:
 	///   - named: The name of the color resource to load.
 	///   - allowCache: A Boolean value indicating whether to cache the color once found. Defaults to `true`.
-	///   - bundleHint: The initial bundle to search for the color resource. Defaults to `.main`.
-	///   - trait: The `UITraitCollection` to use when loading the color, allowing for dynamic color variants. Defaults to `.current`.
-	///
-	/// - Returns: The `UIColor` corresponding to the specified name, or a default color if not found.
-	///            If caching is enabled, the color is stored in an in-memory cache for faster future retrievals.
+	///   - bundleHint: The first bundle to search for the color resource. Defaults to `.main`.
+	///   - trait: The `UITraitCollection` used to pick the color variant. Defaults to `.current`.
+	/// - Returns: The `UIColor` for the name, or `.black` when it is not found.
+	/// - Complexity: O(1) on a cache hit. On a miss, the cost grows with the number of bundles searched.
+	/// - Important: The cache is guarded by `InMemoryCache`, but the read and the write are separate locked calls. Two threads that miss at the same time can both load the color, and the last write wins.
+	///   The default `trait` reads `UITraitCollection.current`, so pass an explicit trait when calling from a background thread.
 	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle = .main, trait: UITraitCollection? = .current) -> UIColor {
 		guard allowCache else { return color(named: named, bundle: bundleHint, trait: trait) ?? .black }
 		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: color(named: named, bundle: bundleHint, trait: trait)) ?? .black
 	}
 	
-	/// Returns a random color with a given alpha.
-	/// - Parameter alpha: The alpha between [0.0, 1.0], the default value is 1.0.
-	/// - Returns: A random generated UIColor.
+	/// Creates a color with random red, green, and blue components.
+	///
+	/// ```swift
+	/// let tint = UIColor.random(alpha: 0.5)
+	/// ```
+	///
+	/// - Parameter alpha: The alpha, between `0.0` and `1.0`. Default is `1.0`.
+	/// - Returns: A randomly generated `UIColor`.
+	/// - Complexity: O(1).
 	static func random(alpha: CGFloat = 1.0) -> UIColor {
 		.init(red: .random(in: 0...1), green: .random(in: 0...1), blue: .random(in: 0...1), alpha: alpha)
 	}
 	
-	/// Returns a gradient color using a gradient image pattern. It's important to be aware of the size of the generated gradient,
-	/// it has direct relation with the resulting effect.
+	/// Creates a pattern color that paints a gradient into an image of the given size.
+	///
+	/// The gradient is rendered once into a snapshot, which becomes the pattern. Patterns repeat, so the gradient repeats every `size`.
+	/// Use a size that matches the area the gradient covers, or the gradient will tile.
+	///
+	/// ```swift
+	/// view.backgroundColor = .gradient([.systemBlue, .systemIndigo], size: .init(width: 1, height: 200))
+	/// ```
 	///
 	/// - Parameters:
 	///   - colors: The gradient of colors to be used.
-	///   - size: The pattern size. The default is `(width:10,height:10)`.
-	///   - start: The percentual starting point [0-1]. The default is `(x:0,y:0)`.
-	///   - end: The percentual ending point [0-1]. The default is `(x:0,y:1)`.
+	///   - size: The pattern size. The default is `(width: 10, height: 10)`.
+	///   - start: The percentual starting point, from `0` to `1`. The default is `(x: 0, y: 0)`.
+	///   - end: The percentual ending point, from `0` to `1`. The default is `(x: 0, y: 1)`.
 	///   - type: The type of gradient. The default is `axial`.
 	/// - Returns: The resulting gradient color.
+	/// - Complexity: O(w × h) for the rendered snapshot, where `w` and `h` are the pattern size.
+	/// - Important: The snapshot is rendered with UIKit, so call this on the main thread.
 	static func gradient(_ colors: [UIColor],
 						 size: CGSize = .init(width: 10, height: 10),
 						 start: CGPoint = .init(x: 0, y: 0),
@@ -198,14 +336,21 @@ public extension UIColor {
 	}
 }
 
+/// Helpers that convert between `CGColor` and `UIColor`, and expose common color constants.
 public extension CGColor {
 	
+	/// The `UIColor` that wraps this `CGColor`.
+	///
+	/// - Complexity: O(1).
 	var uiColor: UIColor { .init(cgColor: self) }
 	
+	/// The `CGColor` of `UIColor.clear`.
 	static var clear: CGColor { UIColor.clear.cgColor }
 	
+	/// The `CGColor` of `UIColor.white`.
 	static var white: CGColor { UIColor.white.cgColor }
 	
+	/// The `CGColor` of `UIColor.black`.
 	static var black: CGColor { UIColor.black.cgColor }
 }
 #endif
@@ -213,6 +358,7 @@ public extension CGColor {
 #if canImport(SwiftUI)
 import SwiftUI
 
+/// Helpers that build SwiftUI colors from hexadecimal strings and named color resources.
 public extension Color {
 	
 // MARK: - Protected Methods
@@ -239,6 +385,22 @@ public extension Color {
 	
 	private static let hexCache = ThreadSafe<[String : Color]>(wrappedValue: [:])
 	
+	/// Creates a SwiftUI color from a hexadecimal string.
+	///
+	/// Accepts `RRGGBB` or `RRGGBBAA`, with an optional `#` or `0x` prefix. Surrounding whitespace is trimmed.
+	/// Any other length produces opaque black, and so does input that does not start with hexadecimal digits.
+	/// Parsed colors are kept in a cache, so a repeated string skips parsing while it stays cached.
+	///
+	/// ```swift
+	/// let brand = Color(hex: "#1E88E5")
+	/// let translucent = Color(hex: "1E88E580")
+	/// ```
+	///
+	/// - Parameter hex: The hexadecimal string. `nil` is treated as an empty string, which produces black.
+	/// Performance: `testColorHex` measured about 640 ns per call on iPhone 17 (iOS baseline). That benchmark formats its input on every call and cycles through 16 distinct strings, so it mostly measures cache hits. The cache is guarded by `ThreadSafe`, which the README table lists at 6–7 ns per read or mutate.
+	///
+	/// - Complexity: O(1) on a cache hit, plus the cost of hashing the string. On a miss the string is parsed once, in O(n) time, where n is its length.
+	/// - Important: The cache holds up to 512 entries. When it is full, it is cleared completely.
 	init(hex: String?) {
 		let cacheKey = hex ?? ""
 		if let cached = Self.hexCache.mutate({ $0[cacheKey] }) {
@@ -296,19 +458,23 @@ public extension Color {
 
 // MARK: - Exposed Methods
 	
-	/// Retrieves a `UIColor` by name, with optional caching and bundle hinting.
+	/// Retrieves a SwiftUI `Color` by name from the asset catalogs, with an optional in-memory cache.
 	///
-	/// This function attempts to load a color resource by its name from a specified bundle,
-	/// with the option to cache the result for future use. If the color is not found in the
-	/// specified bundle, it falls back to searching all available bundles.
+	/// On UIKit platforms, this forwards to `UIColor.anyColor(named:allowCache:bundleHint:trait:)` and wraps the result.
+	/// Elsewhere, it searches `bundleHint` and then every bundle in `Bundle.allAvailable`, treating a color with zero alpha as missing.
+	/// A name that cannot be found returns `.black`.
+	///
+	/// ```swift
+	/// let surface = Color.anyColor(named: "Surface")
+	/// ```
 	///
 	/// - Parameters:
 	///   - named: The name of the color resource to load.
 	///   - allowCache: A Boolean value indicating whether to cache the color once found. Defaults to `true`.
-	///   - bundleHint: The initial bundle to search for the color resource. Defaults to `.main`.
-	///
-	/// - Returns: The `UIColor` corresponding to the specified name, or a default color if not found.
-	///            If caching is enabled, the color is stored in an in-memory cache for faster future retrievals.
+	///   - bundleHint: The first bundle to search for the color resource. Defaults to `.main`.
+	/// - Returns: The `Color` for the name, or `.black` when it is not found.
+	/// - Complexity: O(1) on a cache hit. On a miss, the cost grows with the number of bundles searched.
+	/// - Important: The cache is guarded by `InMemoryCache`, and a miss can be loaded twice when two threads race. The cache key is `UIColor-<name>` on UIKit platforms and `Color-<name>` elsewhere.
 	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle = .main) -> Color {
 #if canImport(UIKit) && !os(watchOS)
 		return Color(uiColor: .anyColor(named: named, allowCache: allowCache, bundleHint: bundleHint))

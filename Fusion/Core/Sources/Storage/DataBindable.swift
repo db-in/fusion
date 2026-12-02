@@ -110,24 +110,101 @@ private struct StreamSignal {
 	let yield: () -> Void
 }
 
+/// A closure that receives the new value of a key. The value is `nil` when the key was removed.
+///
+/// Closures of this type run on the main queue, asynchronously.
 public typealias Input<T> = (T?) -> Void
 
 // MARK: - Type - DataBindable
 
-/// A protocol that provides reactive data binding capabilities with automatic lifecycle management.
+/// A protocol that lets other objects observe the keys of a type and react to every update, with bindings that end
+/// automatically.
 ///
-/// Key Features:
-/// - **Reactive Bindings**: Bind closures to key updates with automatic execution on value changes
-/// - **Automatic Cleanup**: Bindings are automatically removed when the cancellable object is deallocated
-/// - **Thread-Safe**: All binding operations are thread-safe with proper concurrency handling
-/// - **Multiple Binding Types**: Support for value-based bindings and void notification bindings
-/// - **One-Time Bindings**: `bindOnce` methods for single-use bindings that auto-remove after execution
-/// - **Combine Integration**: Publisher-based bindings for SwiftUI and Combine workflows
-/// - **Async/Await Support**: Modern async binding methods for concurrent programming
-/// - **Namespace Management**: Automatic namespace generation to prevent key collisions
+/// Observers register a closure, a target method, a Combine publisher or an `AsyncStream` for one key. A binding lasts
+/// as long as the cancellable object that owns it. When that object deallocates, its bindings are removed, so the
+/// observer does not keep itself alive. Choose `DataBindable` when several views or view models must react to the same
+/// key. It only delivers updates: the value itself is read through ``DataManageable``. ``DataManageable`` inherits from
+/// this protocol, so every storage type is observable.
 ///
-/// Conforming types must define a `Key` type that conforms to `RawRepresentable` for type-safe key management.
+/// ```text
+/// set(_:forKey:) / remove(keys:)
+///        |
+///        v
+/// send(forKey:value:) --> targets for "Type.key" (targets are weak)
+///        |
+///        +-- Input<T> closure ---------> main queue -> closure(value)
+///        +-- () -> Void closure -------> main queue -> closure()
+///        +-- target and selector ------> main queue -> perform(selector)
+///        +-- AsyncStream -------------> yield on the sending thread
+///        +-- Combine publisher --------> main queue (through the closure path)
+/// ```
+///
+/// ## Usage
+///
+/// ```swift
+/// import Fusion
+///
+/// enum Preferences: DataManageable {
+///     typealias Storage = UserDefaults
+///
+///     enum Key: String, CaseIterable {
+///         case theme
+///     }
+///
+///     @Stored(Preferences.self, key: .theme)
+///     static var theme: String?
+/// }
+///
+/// final class ThemeObserver {
+///
+///     private let cancellable = NSObject()
+///
+///     init() {
+///         Preferences.bind(key: .theme, cancellable: cancellable) { (theme: String?) in
+///             print(theme ?? "default")
+///         }
+///     }
+/// }
+/// ```
+///
+/// ## Behind the scenes
+///
+/// 1. ``namespace(_:)`` builds the name `Type.key` from the conforming type's name and the key's raw value. Debug builds
+///    add a `d-` prefix. The type part is computed once per type and cached.
+/// 2. A registration stores a target in a table keyed by that name. A target holds its callbacks and a weak reference to
+///    the cancellable, and the table is keyed by the cancellable's object identifier.
+/// 3. ``send(forKey:value:)`` copies the live targets of the name under the lock, releases the lock, and then runs each
+///    target's callbacks. Targets whose cancellable has deallocated are removed.
+/// 4. When a cancellable deallocates, a deinit hook attached to it through an associated object removes its bindings.
+/// 5. A Combine publisher is shared per key and output type. Its first subscriber registers one binding, and its last
+///    cancelled subscriber removes it.
+/// 6. `bindOnce(key:_:)` registers a temporary holder object. Its callback removes the holder after the first call.
+///
+/// ## Thread safety
+///
+/// The binding table is guarded by a `ThreadSafe` lock, and ``send(forKey:value:)`` works from a copy of the target list.
+/// A binding can therefore be added or removed while a send is running. Closures typed with ``Input`` or `() -> Void`
+/// run on the main queue, so they can update the UI. `AsyncStream` bindings yield on the thread that sent the value.
+/// The per-object deinit hook is not locked, so bind the same cancellable from one thread at a time.
+///
+/// ## Performance
+///
+/// Measured on Apple M4 Pro in Release, from `Benchmarks/Baselines/2.1.1-M4Pro.md` (macOS / iOS):
+/// - ``send(forKey:value:)`` to 10 subscribers (`testSendToTenSubscribers`, 2,000 sends): 3.3 µs / 3.4 µs per send.
+///
+/// Each send copies the target list and queues one main-queue block for each typed or void closure, so its cost grows
+/// with the number of subscribers.
+///
+/// - Complexity: O(1) per registration and per ``unbind(key:cancellable:)``. ``send(forKey:value:)`` is O(*n*), where n
+///   is the number of cancellables bound to the key.
+/// - Important: Names come from the type name and the key's raw value, so two types with the same name share bindings.
+/// - Important: Typed closures are matched by the value's type, so a closure typed `(Int?)` receives only `Int` updates.
+///   A removal reaches typed closures only through ``DataManageable/remove(keys:bindType:)`` with the matching type.
+/// - Important: Bindings are not persisted. Bind again after the observer is recreated.
+/// - SeeAlso: ``DataManageable``, ``DataManageable/set(_:forKey:)``, ``DataManageable/remove(keys:bindType:)``
 public protocol DataBindable {
+
+	/// The keys that this type can observe, usually a `String`-backed enum that lists every observable key.
 	associatedtype Key : RawRepresentable
 }
 
@@ -141,30 +218,40 @@ public extension DataBindable {
 		return value
 	}
 	
-	static func namespace<T: RawRepresentable>(_ key: T) -> String { "\(prefix).\(key.rawValue)" }
-	
-	/// Binds a closure to be executed on every update of a given key. Including also update for the value removal.
-	/// To avoid retain cycles it offers a cancellable object that will be used as a reference.
-	/// As soon as the reference is deinitialized, the binding of the closure-key is also deleted.
+	/// Returns the name under which the bindings of a key are registered.
 	///
-	/// - Complexity: O(1)
+	/// The name combines the type name and the key's raw value, for example `Preferences.theme`, with a `d-` prefix in
+	/// debug builds.
+	///
+	/// - Parameter key: The key to name.
+	/// - Returns: The registration name of the key.
+	/// - Complexity: O(1) on average, after the first call for the type.
+	static func namespace<T: RawRepresentable>(_ key: T) -> String { "\(prefix).\(key.rawValue)" }
+
+	/// Binds a closure that runs on every update of a key, including its removal, which it receives as `nil`.
+	///
+	/// The closure runs on the main queue, asynchronously. Only updates whose value has type `T` reach it. The binding lasts
+	/// while `cancellable` is alive, and it is removed when `cancellable` deallocates.
+	///
+	/// - Complexity: O(1).
 	/// - Parameters:
-	///   - key: The key to be observed.
-	///   - cancellable: A cancellable reference to be observed for deinitialization.
-	///   - callback: The closure to be executed on every update of the key.
+	///   - key: The key to observe.
+	///   - cancellable: The object that owns the binding. Its deallocation removes the binding.
+	///   - callback: The closure that receives the new value.
 	static func bind<T>(key: Key, cancellable: NSObject, callback: @escaping Input<T>) {
 		register(key: key, cancellable: cancellable, callback: callback)
 	}
 	
-	/// Binds a closure to be executed on every update of a given key or its removal.
-	/// To avoid never released closures it offers a cancellable object that will be used as a reference.
-	/// As soon as the reference is deinitialized, the binding of the closure-key is also deleted.
+	/// Binds a closure that runs on every update of a key, including its removal.
 	///
-	/// - Complexity: O(1)
+	/// The closure runs on the main queue, asynchronously, and receives no value. The binding lasts while `cancellable` is
+	/// alive, and it is removed when `cancellable` deallocates.
+	///
+	/// - Complexity: O(1).
 	/// - Parameters:
-	///   - key: The key to be observed.
-	///   - cancellable: A cancellable reference to be observed for deinitialization.
-	///   - callback: The closure to be executed on every update of the key.
+	///   - key: The key to observe.
+	///   - cancellable: The object that owns the binding. Its deallocation removes the binding.
+	///   - callback: The closure that runs on every update or removal of the key.
 	static func bind(key: Key, cancellable: NSObject, callback: @escaping (() -> Void)) {
 		register(key: key, cancellable: cancellable, callback: callback)
 	}
@@ -180,25 +267,29 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Binds a method in the target to a given key update.
+	/// Binds a method of a target object to every update of a key.
 	///
-	/// - Complexity: O(1)
+	/// The target is held weakly. The method is performed on the main queue, asynchronously, so it must take no arguments.
+	///
+	/// - Complexity: O(1).
 	/// - Parameters:
-	///   - key: The key to be observed.
-	///   - cancellable: The target object that contains the method to be called. The object is weakly referenced.
-	///   - callback: The method to be executed on every update of the key.
+	///   - key: The key to observe.
+	///   - target: The object that contains the method. It is referenced weakly.
+	///   - method: The selector to perform on every update or removal of the key.
 	static func bind(key: Key, target: NSObject, method: Selector) {
 		bind(key: key, cancellable: target) { [weak target] in
 			target?.perform(method)
 		}
 	}
 	
-	/// Unbinds all closures associated with a given key and cancellable
+	/// Removes every binding that a cancellable registered for a key.
 	///
-	/// - Complexity: O(1)
+	/// Use it to stop observing before the cancellable deallocates. Calling it for a binding that does not exist does nothing.
+	///
+	/// - Complexity: O(1) on average.
 	/// - Parameters:
-	///   - key: A given key that has a bind to it.
-	///   - cancellable: A cancellable that has been used in a `bind` call before
+	///   - key: The key whose bindings are removed.
+	///   - cancellable: The cancellable that was passed to an earlier `bind` call.
 	static func unbind(key: Key, cancellable: NSObject) {
 		let nameKey = namespace(key)
 		let identifier = ObjectIdentifier(cancellable)
@@ -206,20 +297,21 @@ public extension DataBindable {
 		Wrapper.mutate { $0[nameKey]?[identifier] = nil }
 	}
 	
-	/// Binds a closure to be executed only once on the next value update of the specified key.
-	/// The binding is automatically removed after the first value is received.
+	/// Binds a closure that runs on the next update of a key, receives its value, and then removes itself.
 	///
-	/// Example usage:
+	/// The closure runs on the main queue. It also runs for a removal, which it receives as `nil`. Only updates whose value
+	/// has type `T` reach it.
+	///
 	/// ```swift
-	/// Storage.bindOnce(.someKey) { (value: String?) in
-	///     // Handle the received value
+	/// Preferences.bindOnce(key: .theme) { (theme: String?) in
+	///     print(theme ?? "default")
 	/// }
 	/// ```
 	///
-	/// - Complexity: O(1)
+	/// - Complexity: O(1).
 	/// - Parameters:
-	///   - key: The key to observe for value updates
-	///   - completion: A closure that will be called with the next value received for the key
+	///   - key: The key to observe.
+	///   - completion: The closure that receives the next value of the key.
 	static func bindOnce<T>(key: Key, _ completion: @escaping (T?) -> Void) {
 		let holder = NSObject()
 		bind(key: key, cancellable: holder) { (value: T?) in
@@ -228,20 +320,20 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Binds a closure to be executed only once on the next notification of the specified key.
-	/// The binding is automatically removed after the first notification is received.
+	/// Binds a closure that runs on the next update or removal of a key and then removes itself.
 	///
-	/// Example usage:
+	/// The closure runs on the main queue and receives no value.
+	///
 	/// ```swift
-	/// Storage.bindOnce(.someKey) {
-	///     // Handle the notification
+	/// Preferences.bindOnce(key: .theme) {
+	///     reloadTheme()
 	/// }
 	/// ```
 	///
-	/// - Complexity: O(1)
+	/// - Complexity: O(1).
 	/// - Parameters:
-	///   - key: The key to observe for updates
-	///   - completion: A closure that will be called when the next notification is received
+	///   - key: The key to observe.
+	///   - completion: The closure that runs on the next update or removal of the key.
 	static func bindOnce(key: Key, _ completion: @escaping () -> Void) {
 		let holder = NSObject()
 		bind(key: key, cancellable: holder) {
@@ -250,12 +342,15 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Sends the update message to all the existing valid closures that has used `bind` on the given key.
+	/// Passes an update of a key to every live binding of that key.
 	///
-	/// - Complexity: O(*n*), where n is the number of cancellables bound to the given key.
+	/// Typed closures receive `value` when its type matches their type. Void closures receive only the notification. Pass
+	/// `nil` to signal a removal. Bindings whose cancellable has deallocated are removed during the call.
+	///
+	/// - Complexity: O(*n*), where n is the number of cancellables bound to the key.
 	/// - Parameters:
-	///   - value: The new value that has been updated associated with the given key.
-	///   - key: A key that has a bind to it.
+	///   - key: The key that was updated.
+	///   - value: The new value of the key, or `nil` for a removal.
 	static func send<T>(forKey key: Key, value: T?) {
 		Wrapper.deliver(nameKey: namespace(key), value: value)
 	}
@@ -312,38 +407,40 @@ private func sharedPublisher<Output>(nameKey: String, deliver: @escaping (Passth
 
 public extension DataBindable {
 	
-	/// Creates a publisher that emits when the specified key receives updates.
-	/// The publisher automatically manages its own lifecycle and cleanup through the SwiftUI view hierarchy.
+	/// Creates a publisher that emits each time the key is updated or removed.
 	///
-	/// Example usage in SwiftUI:
+	/// The binding is attached while at least one subscriber is alive and removed when the last subscriber cancels, so
+	/// SwiftUI's `onReceive` removes it when its view goes away. Publishers are shared by key and output type, and events
+	/// are emitted on the main queue.
+	///
 	/// ```swift
-	/// .onReceive(Storage.bind(.someKey)) {
-	///     // Handle void notification
-	/// }
+	/// Text(title)
+	///     .onReceive(Preferences.bind(key: .theme)) {
+	///         refresh()
+	///     }
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for updates
-	/// - Returns: A publisher that emits void when the key receives updates
+	/// - Complexity: O(1).
+	/// - Parameter key: The key to observe.
+	/// - Returns: A publisher that emits once for each update or removal of the key.
 	static func bind(key: Key) -> AnyPublisher<Void, Never> {
 		sharedPublisher(nameKey: namespace(key)) { subject in
 			{ () -> Void in subject.send() }
 		}
 	}
 	
-	/// Creates a publisher that emits values when the specified key receives updates.
-	/// The publisher automatically manages its own lifecycle and cleanup through the SwiftUI view hierarchy.
+	/// Creates a publisher that emits the new value each time the key is updated, and `nil` when it is removed.
 	///
-	/// Example usage in SwiftUI:
+	/// The binding is attached while at least one subscriber is alive and removed when the last subscriber cancels.
+	/// Only updates whose value has type `T` are emitted. Events are emitted on the main queue.
+	///
 	/// ```swift
-	/// .onReceive(Storage.bind(.users)) { users in
-	///     self.users = users ?? []
-	/// }
+	/// let themePublisher: AnyPublisher<String?, Never> = Preferences.bind(key: .theme)
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for value updates
-	/// - Returns: A publisher that emits optional values of type T when the key receives updates
+	/// - Complexity: O(1).
+	/// - Parameter key: The key to observe.
+	/// - Returns: A publisher that emits the optional value of the key on each update or removal.
 	static func bind<T>(key: Key) -> AnyPublisher<T?, Never> {
 		sharedPublisher(nameKey: namespace(key)) { subject in
 			{ (value: T?) -> Void in subject.send(value) } as Input<T>
@@ -354,20 +451,23 @@ public extension DataBindable {
 
 public extension DataBindable {
 	
-	/// Creates an `AsyncStream` that yields every update of the specified key, including its removal as `nil`.
-	/// The binding is created immediately and removed as soon as the stream terminates,
-	/// either by the cancellation of the iterating task or by leaving the loop.
+	/// Creates an `AsyncStream` that yields each new value of a key, and `nil` when the key is removed.
 	///
-	/// Example usage in an `@Observable` view model:
+	/// The binding is created immediately and removed when the stream terminates, either because the iterating task is
+	/// cancelled or because the loop exits. Values are yielded on the thread that sent them, not on the main queue.
+	/// Only updates whose value has type `T` are yielded.
+	///
 	/// ```swift
-	/// for await users: [User]? in Storage.stream(key: .users) {
-	///     self.users = users ?? []
+	/// for await theme: String? in Preferences.stream(key: .theme) {
+	///     print(theme ?? "default")
 	/// }
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for value updates
-	/// - Returns: A stream of optional values of type T
+	/// - Complexity: O(1).
+	/// - Parameters:
+	///   - key: The key to observe.
+	///   - bufferingPolicy: How values are buffered while the consumer is busy. The default keeps every value.
+	/// - Returns: A stream of the optional value of the key.
 	static func stream<T>(key: Key, bufferingPolicy: AsyncStream<T?>.Continuation.BufferingPolicy = .unbounded) -> AsyncStream<T?> {
 		AsyncStream(bufferingPolicy: bufferingPolicy) { continuation in
 			let holder = NSObject()
@@ -376,20 +476,22 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Creates an `AsyncStream` that yields on every update of the specified key, including its removal.
-	/// The binding is created immediately and removed as soon as the stream terminates,
-	/// either by the cancellation of the iterating task or by leaving the loop.
+	/// Creates an `AsyncStream` that yields once for each update or removal of a key.
 	///
-	/// Example usage:
+	/// The binding is created immediately and removed when the stream terminates, either because the iterating task is
+	/// cancelled or because the loop exits. Signals are yielded on the thread that sent them, not on the main queue.
+	///
 	/// ```swift
-	/// for await _ in Storage.stream(key: .someKey) as AsyncStream<Void> {
-	///     reload()
+	/// for await _ in Preferences.stream(key: .theme) as AsyncStream<Void> {
+	///     reloadTheme()
 	/// }
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for updates
-	/// - Returns: A stream that yields void on every update
+	/// - Complexity: O(1).
+	/// - Parameters:
+	///   - key: The key to observe.
+	///   - bufferingPolicy: How signals are buffered while the consumer is busy. The default keeps every signal.
+	/// - Returns: A stream that yields once for each update or removal of the key.
 	static func stream(key: Key, bufferingPolicy: AsyncStream<Void>.Continuation.BufferingPolicy = .unbounded) -> AsyncStream<Void> {
 		AsyncStream(bufferingPolicy: bufferingPolicy) { continuation in
 			let holder = NSObject()
@@ -398,31 +500,31 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Waits asynchronously for the next notification of the specified key.
-	/// It returns early when the current task is cancelled.
+	/// Suspends until the next update or removal of a key.
 	///
-	/// Example usage:
+	/// The method returns early when the current task is cancelled.
+	///
 	/// ```swift
-	/// await Storage.waitForNotification(.someKey)
+	/// await Preferences.waitForNotification(key: .theme)
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for updates
+	/// - Complexity: O(1).
+	/// - Parameter key: The key to observe.
 	static func waitForNotification(key: Key) async {
 		for await _ in stream(key: key) as AsyncStream<Void> { return }
 	}
 	
-	/// Waits asynchronously for the next value update of the specified key.
-	/// It returns `nil` early when the current task is cancelled.
+	/// Suspends until the next update of a key, and returns the new value.
 	///
-	/// Example usage:
+	/// The method returns `nil` when the key is removed, and also when the current task is cancelled.
+	///
 	/// ```swift
-	/// let newValue: String? = await Storage.waitForValue(.someKey)
+	/// let theme: String? = await Preferences.waitForValue(key: .theme)
 	/// ```
 	///
-	/// - Complexity: O(1)
-	/// - Parameter key: The key to observe for value updates
-	/// - Returns: The next value received for the specified key
+	/// - Complexity: O(1).
+	/// - Parameter key: The key to observe.
+	/// - Returns: The next value of the key, or `nil` when it was removed or the task was cancelled.
 	static func waitForValue<T>(key: Key) async -> T? {
 		for await value in stream(key: key) as AsyncStream<T?> { return value }
 		return nil

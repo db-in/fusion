@@ -1,0 +1,87 @@
+.site-nav {
+	position: fixed;
+	left: 50%;
+	bottom: max(16px, env(safe-area-inset-bottom));
+	transform: translateX(-50%);
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 5px;
+	border-radius: 999px;
+	background: rgba(12, 28, 31, .78);
+	border: 1px solid rgba(160, 220, 215, .22);
+	box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+	backdrop-filter: blur(16px) saturate(1.3);
+	-webkit-backdrop-filter: blur(16px) saturate(1.3);
+	font: 600 13px/1 "Public Sans", system-ui, sans-serif;
+	white-space: nowrap;
+	animation: site-nav-in .6s cubic-bezier(.2, .9, .3, 1.2) backwards;
+}
+
+:root[data-theme="light"] .site-nav {
+	background: rgba(255, 255, 255, .86);
+	border-color: rgba(20, 60, 60, .18);
+	box-shadow: 0 14px 36px rgba(20, 50, 50, .18);
+}
+
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) .site-nav {
+		background: rgba(255, 255, 255, .86);
+		border-color: rgba(20, 60, 60, .18);
+		box-shadow: 0 14px 36px rgba(20, 50, 50, .18);
+	}
+}
+
+.site-nav a {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 9px 15px;
+	border-radius: 999px;
+	color: #9db3b3;
+	text-decoration: none;
+	transition: color .2s, background .2s;
+}
+
+.site-nav a:hover { color: #e8f0ef; background: rgba(160, 220, 215, .1); }
+
+.site-nav a[aria-current="page"] {
+	color: #081113;
+	background: #f4d28e;
+}
+
+.site-nav a svg {
+	width: 14px;
+	height: 14px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+:root[data-theme="light"] .site-nav a { color: #4b6262; }
+:root[data-theme="light"] .site-nav a:hover { color: #10201f; background: rgba(20, 60, 60, .08); }
+:root[data-theme="light"] .site-nav a[aria-current="page"] { color: #ffffff; background: #9a6a12; }
+
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) .site-nav a { color: #4b6262; }
+	:root:not([data-theme="dark"]) .site-nav a:hover { color: #10201f; background: rgba(20, 60, 60, .08); }
+	:root:not([data-theme="dark"]) .site-nav a[aria-current="page"] { color: #ffffff; background: #9a6a12; }
+}
+
+@media (max-width: 520px) {
+	.site-nav a { padding: 8px 11px; font-size: 12px; }
+	.site-nav a svg { display: none; }
+}
+
+@keyframes site-nav-in {
+	from { opacity: 0; translate: 0 16px; }
+	to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.site-nav { animation: none; }
+}

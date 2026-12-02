@@ -8340,6 +8340,8 @@ const INPUT = {
 	]
 };
 
+const HOSTED = !!document.querySelector('meta[name="fusion-hosted"]');
+
 const CATALOG = {
 	testNumberToString: {
 		feature: "Numeric formatting",
@@ -8640,6 +8642,36 @@ const CATALOG = {
 		measures: "String.sizeThatFits(font:width:)",
 		how: "500 size measurements at width 200.",
 		why: "UILabel-style fitting without a view."
+	},
+	testTextAnimationPrepare: {
+		feature: "Text animation prepare",
+		measures: "TextAnimationSegments.init(_:locale:)",
+		how: "2,000 parses of a two-style attributed template: number detection, value parse and a single AttributedString conversion split into prefix, number style and suffix.",
+		why: "Runs on the main thread once per value change of textAnimated. Pays the conversion once so frames never do."
+	},
+	testTextAnimationCountingFrame: {
+		feature: "Text animation counting frame",
+		measures: "TextAnimationSegments.composed(value:)",
+		how: "2,000 frames formatting a changing value and composing prefix + number run + suffix.",
+		why: "Runs on the main thread on every tween tick of the counting style when the formatted string changes."
+	},
+	testTextAnimationCountingFrameUnchanged: {
+		feature: "Text animation counting skip",
+		measures: "quantized value compare before format + composed",
+		how: "2,000 ticks over values that truncate to the same decimals; formats and rebuilds AttributedString only when the visible digits change.",
+		why: "Real counting tweens spend many frames on the same digits. Skipping format and compose keeps the average tick well under the 5 µs budget."
+	},
+	testTextAnimationScrambleFrame: {
+		feature: "Text animation scramble frame",
+		measures: "TextUpdateModifier.scrambled + TextAnimationSegments.composed(number:)",
+		how: "2,000 frames scrambling the unsettled digits with a precomputed digit count and composing the attributed result.",
+		why: "Runs on the main thread on every tween tick of the scramble style."
+	},
+	testOdometerGlyphs: {
+		feature: "Odometer glyph split",
+		measures: "OdometerGlyph.glyphs(for:)",
+		how: "2,000 splits of a grouped decimal number into trailing-keyed glyphs.",
+		why: "Prepared once per value change on TextAnimationSegments so odometer body never reallocates the glyph list."
 	}
 };
 
@@ -8661,7 +8693,7 @@ const SUITES = {
 	CorePerformanceTests: { label: "Core", color: "--teal", tags: ["foundation", "codable", "concurrency"] },
 	HotPathPerformanceTests: { label: "Hot path", color: "--accent", tags: ["formatting", "storage", "localization"] },
 	ImagePipelinePerformanceTests: { label: "Image pipeline", color: "--pink", tags: ["images", "cache", "decode"] },
-	UIPerformanceTests: { label: "UI", color: "--violet", tags: ["drawing", "text", "color"] }
+	UIPerformanceTests: { label: "UI", color: "--violet", tags: ["drawing", "text", "color", "animation"] }
 };
 
 function suiteInfo(suite) {
@@ -9883,6 +9915,7 @@ const Desk = (() => {
 		if (kind === "xcode") return `<div class="note">Started from <b>Xcode ⌘B</b> on the <b>Benchmarks</b> scheme. Press Stop in Xcode to cancel.</div>`;
 		if (kind === "command") return `<div class="note">Started from <b>Run Benchmarks.command</b>. Press Ctrl-C in Terminal to cancel.</div>`;
 		if (kind === "replay") return `<div class="note">This is a <b>replay</b> of a recorded run, animated from its saved results.</div>`;
+		if (HOSTED) return `<div class="note">This is a <b>published snapshot</b> of the latest runs. To stream a live run, execute <b>Scripts/benchmark.sh</b> on a Mac, or press <b>⌘B</b> on the <b>Benchmarks</b> scheme.</div>`;
 		return `<div class="note">Start a run with <b>Run Benchmarks.command</b> or <b>⌘B</b> on the <b>Benchmarks</b> scheme. This page opens and streams it live.</div>`;
 	}
 
@@ -10948,6 +10981,7 @@ const Live = (() => {
 	return {
 		start() {
 			Header.live(headerInfo());
+			if (HOSTED) return;
 			poll();
 			timer = setInterval(poll, 1000);
 			setInterval(() => Header.live(headerInfo()), 5000);

@@ -1,0 +1,8 @@
+{
+  "theme": {
+    "typography": {
+      "html-font": "\"Public Sans\", -apple-system, BlinkMacSystemFont, \"Helvetica Neue\", sans-serif",
+      "html-font-mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace"
+    }
+  }
+}

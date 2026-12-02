@@ -7,18 +7,30 @@ import UIKit
 
 // MARK: - Extension - UIImage
 
+/// Named image lookup and rendering utilities for `UIImage`.
+///
+/// Use these helpers to look up images by name across the app and frameworks, and to tint, resize, and decorate images.
+/// Named lookups are cached in memory. Rendering helpers return new images and never change the receiver.
+///
+/// - SeeAlso: `UIImage.anyImageNonTrait(named:allowCache:bundleHint:)`, `UIImage.anyImage(named:allowCache:bundleHint:trait:)`
 public extension UIImage {
 	
 // MARK: - Properties
 	
+	/// A placeholder image named `photo`, looked up with `UIImage.anyImageNonTrait(named:allowCache:bundleHint:)`.
+	///
+	/// The value is created on first access and then kept in the in-memory cache.
 	static let photoPlaceholder: UIImage = .anyImageNonTrait(named: "photo")
 	
+	/// A filled star image named `star.fill`, looked up the same way as `UIImage.photoPlaceholder`.
+	///
+	/// The value is created on first access and then kept in the in-memory cache.
 	static let starFilled: UIImage = .anyImageNonTrait(named: "star.fill")
 	
-	/// Returns the image with `alwaysOriginal` rendering mode.
+	/// Returns the image with `alwaysOriginal` rendering mode, so UIKit keeps its own colors instead of applying a tint.
 	var original: UIImage { withRenderingMode(.alwaysOriginal) }
 	
-	/// Returns the image with `alwaysTemplate` rendering mode.
+	/// Returns the image with `alwaysTemplate` rendering mode, so UIKit draws it with the tint color of the view that shows it.
 	var template: UIImage { withRenderingMode(.alwaysTemplate) }
 	
 // MARK: - Constructors
@@ -37,14 +49,25 @@ public extension UIImage {
 	
 // MARK: - Exposed Methods
 	
-	/// Returns an image object with the specified name and style from any available bundle. If there are multiple bundles with the same
-	/// valid image name, only the first is returned with application bundles as priority over frameworks.
+	/// Returns the image with the given name, looked up across the available bundles and cached in memory.
+	///
+	/// The lookup order is `bundleHint`, then the configured hint bundles, then an SF Symbol with the same name, and then the remaining bundles.
+	/// Application bundles are searched before frameworks. The result's `accessibilityIdentifier` is set to `named`.
+	/// The cache key is the name only, so a later call with a different `bundleHint` returns the image that was cached first.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let logo = UIImage.anyImageNonTrait(named: "logo")
+	/// ```
 	///
 	/// - Parameters:
 	///   - named: The name of the image resource.
 	///   - allowCache: Indicates if cache can be used to optimize loading. The default value is `true`.
 	///   - bundleHint: A given bundle to be the first try for the given resource. Default is `main`.
 	/// - Returns: An image object, if available; otherwise, a system image or an empty image.
+	/// - Complexity: O(b) lookups across the bundle list on a cache miss. A cache hit is a single `InMemoryCache` lookup.
+	/// - SeeAlso: `UIImage.anyImage(named:allowCache:bundleHint:trait:)`
 	static func anyImageNonTrait(named: String, allowCache: Bool = true, bundleHint: Bundle = .main) -> UIImage {
 		guard allowCache else { return image(named: named, bundle: bundleHint) ?? .init() }
 		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: image(named: named, bundle: bundleHint)) ?? .init()
@@ -53,6 +76,12 @@ public extension UIImage {
 #endif
 
 #if canImport(UIKit) && !os(watchOS)
+/// Trait-aware named image lookup and rendering utilities for `UIImage`, unavailable on watchOS.
+///
+/// These helpers draw, resize, and decorate images with `UIGraphicsImageRenderer`, `UIImageView`, and CoreImage.
+/// Methods that create UIKit views must run on the main thread. The others only draw into new bitmaps.
+///
+/// - SeeAlso: `UIImage.tinted(_:)`, `UIImage.resized(to:)`, `UIImage.shaped(with:shapeSize:iconSize:cornerRadius:borderWidth:borderColor:)`
 public extension UIImage {
 	
  // MARK: - Protected Methods
@@ -69,15 +98,24 @@ public extension UIImage {
 	
  // MARK: - Exposed Methods
 	 
-	 /// Returns an image object with the specified name and style from any available bundle. If there are multiple bundles with the same
-	 /// valid image name, only the first is returned with application bundles as priority over frameworks.
+	 /// Returns the image with the given name, resolved with a trait collection and cached in memory.
+	 ///
+	 /// This is the trait-aware form of `UIImage.anyImageNonTrait(named:allowCache:bundleHint:)`. It uses the same lookup order and the same cache entry,
+	 /// so the trait of the first call for a given name is the one that stays cached.
+	 ///
+	 /// ## Usage
+	 ///
+	 /// ```swift
+	 /// let arrow = UIImage.anyImage(named: "chevron.right", trait: .preferredLocaleDirection)
+	 /// ```
 	 ///
 	 /// - Parameters:
 	 ///   - named: The name of the image resource.
 	 ///   - allowCache: Indicates if cache can be used to optimize loading. The default value is `true`.
 	 ///   - bundleHint: A given bundle to be the first try for the given resource. Default is `main`.
-	 ///   - trait: A given `UITraitCollection`. Default is ``.preferredLocale``.
+	 ///   - trait: A given `UITraitCollection`. Default is `UITraitCollection.preferredLocaleDirection`.
 	 /// - Returns: An image object, if available; otherwise, a system image or an empty image.
+	 /// - SeeAlso: `UIImage.anyImageNonTrait(named:allowCache:bundleHint:)`
 	 static func anyImage(named: String,
 						  allowCache: Bool = true,
 						  bundleHint: Bundle = .main,
@@ -88,13 +126,23 @@ public extension UIImage {
 	
 // MARK: - Exposed Methods
 	
-	/// Creates a solid color image with the specified color, size, and corner radius.
+	/// Creates a solid color image, with optional rounded corners.
+	///
+	/// The shape is drawn with a Core Graphics path and filled with `color`, resolved for the current interface style.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let swatch = UIImage.solid(color: .systemRed, size: .init(width: 32, height: 32), corner: 8)
+	/// ```
 	///
 	/// - Parameters:
 	///   - color: The color of the solid image.
 	///   - size: The size of the solid image (default: CGSize(width: 1, height: 1)).
 	///   - corner: The corner radius of the solid image (default: 0).
-	/// - Returns: A solid color image.
+	/// - Returns: A solid color image, or an empty image when rendering produces no image.
+	/// - Complexity: O(w × h), where `w` and `h` are the size of the image in pixels.
+	/// - Performance: In the 2.1.1 baseline, creating a 32 × 32 solid image takes about 10.7 µs on iOS.
 	static func solid(color: UIColor, size: CGSize = .init(width: 1, height: 1), corner: CGFloat = 0) -> UIImage {
 		
 		let rect = CGRect(origin: .zero, size: size)
@@ -113,10 +161,20 @@ public extension UIImage {
 		return image ?? UIImage()
 	}
 	
-	/// Tints the image with the specified color.
+	/// Returns a copy of the image filled with the given color, using the image's opaque shape as a mask.
+	///
+	/// Opaque pixels take the color, and transparent pixels stay transparent. The result keeps the image's accessibility identifier.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let tintedIcon = UIImage(systemName: "star.fill")?.tinted(.systemGreen)
+	/// ```
 	///
 	/// - Parameter color: The color to tint the image with.
-	/// - Returns: A new image with the applied tint color.
+	/// - Returns: A new image with the applied tint color, or the original image when it has no `CGImage`.
+	/// - Complexity: O(w × h), where `w` and `h` are the size of the image in pixels.
+	/// - Performance: In the 2.1.1 baseline, tinting a 128 × 128 image takes about 627 µs on iOS.
 	func tinted(_ color: UIColor) -> UIImage {
 		guard let graphicImage = cgImage else { return self }
 		let rect = CGRect(origin: .zero, size: size)
@@ -135,7 +193,13 @@ public extension UIImage {
 		return newImage
 	}
 	
-	/// Resizes the image by adding the specified dimensions to its original size.
+	/// Returns a copy of the image resized by adding the given width and height to its current size.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let larger = UIImage.starFilled.resized(by: CGSize(width: 4, height: 4))
+	/// ```
 	///
 	/// - Parameter newSize: The size to add to the original image size.
 	/// - Returns: A resized image.
@@ -143,10 +207,21 @@ public extension UIImage {
 		resized(to: .init(width: size.width + newSize.width, height: size.height + newSize.height))
 	}
 	
-	/// Resizes the image to the specified size.
+	/// Returns a copy of the image drawn at the given size.
+	///
+	/// For an animated image, each frame is resized, and the frames are combined into a new animated image with the same duration.
+	/// A static image is drawn into a new bitmap, and its rendering mode is kept.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let thumbnail = UIImage.starFilled.resized(to: CGSize(width: 64, height: 64))
+	/// ```
 	///
 	/// - Parameter newSize: The new size for the image.
 	/// - Returns: A resized image.
+	/// - Complexity: O(w' × h') for a static image, where `w'` and `h'` are the new size. An animated image pays that cost for each of its frames.
+	/// - Performance: In the 2.1.1 baseline, resizing a 128 × 128 image to 64 × 64 takes about 113 µs on iOS.
 	func resized(to newSize: CGSize) -> UIImage {
 		if let frames = self.images, frames.count > 0 {
 			let resizedFrames = frames.map { $0.resized(to: newSize) }
@@ -163,7 +238,15 @@ public extension UIImage {
 		return newImage
 	}
 	
-	/// Rescales the image proportionally to the specified width, height or both.
+	/// Returns a copy of the image scaled proportionally to the given width, height, or both.
+	///
+	/// When only one value is given, the other is calculated from the image's aspect ratio. When neither is given, the image is redrawn at its current size.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let scaled = UIImage.starFilled.rescaled(width: 40)
+	/// ```
 	///
 	/// - Parameters:
 	///   - width: Scales the image to this specific width. If height is not provided, it will be automatically calculated.
@@ -173,7 +256,16 @@ public extension UIImage {
 		resized(to: size.rescaled(width: width, height: height))
 	}
 	
-	/// Creates a new image by combining the original image with a shape background of the specified color.
+	/// Returns a new image that places this image, at the icon size, centered on a colored background shape.
+	///
+	/// The shape is rendered by a temporary `UIImageView` and then snapshotted into a new image.
+	/// The border is applied only when both `borderWidth` and `borderColor` are given.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let badge = UIImage.starFilled.shaped(with: .systemYellow, shapeSize: CGSize(width: 24, height: 24), iconSize: CGSize(width: 12, height: 12), cornerRadius: 6)
+	/// ```
 	///
 	/// - Parameters:
 	///   - color: The color of the shape background.
@@ -183,6 +275,7 @@ public extension UIImage {
 	///   - borderWidth: The width of the shape background's border (optional).
 	///   - borderColor: The color of the shape background's border (optional).
 	/// - Returns: A new image with the combined shape and original image.
+	/// - Important: This method creates UIKit views, so call it on the main thread.
 	func shaped(with color: UIColor,
 				shapeSize: CGSize,
 				iconSize: CGSize,
@@ -207,8 +300,15 @@ public extension UIImage {
 		return newImage
 	}
 	
-	/// Creates a circular image by tinting the specified image with the given tint color
-	/// and shaping it within a circular background.
+	/// Creates a circular badge by tinting the image with a color and placing it on a filled circle.
+	///
+	/// The corner radius is half of the shape's width, so the result is a circle only when `shapeSize` is square.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let badge = UIImage.circular(tintColor: .white, backgroundColor: .systemRed)
+	/// ```
 	///
 	/// - Parameters:
 	///   - image: The image to be tinted and shaped (default: .starFilled).
@@ -217,6 +317,7 @@ public extension UIImage {
 	///   - iconSize: The size of the icon image (default: CGSize(width: 12, height: 12)).
 	///   - shapeSize: The size of the circular shape background (default: CGSize(width: 20, height: 20)).
 	/// - Returns: A new circular image.
+	/// - Important: This method creates UIKit views through `UIImage.shaped(with:shapeSize:iconSize:cornerRadius:borderWidth:borderColor:)`, so call it on the main thread.
 	static func circular(_ image: UIImage = .starFilled,
 						 tintColor: UIColor = .white,
 						 backgroundColor: UIColor = .red,
@@ -225,10 +326,20 @@ public extension UIImage {
 		image.tinted(tintColor).shaped(with: backgroundColor, shapeSize: shapeSize, iconSize: iconSize, cornerRadius: shapeSize.width * 0.5)
 	}
 	
-	/// Returns a gausian blurred version of the image on all its dimension.
+	/// Returns a copy of the image with a Gaussian blur applied to all of it.
+	///
+	/// Each call creates a new `CIContext`, which is costly. Avoid calling this method in a loop or on a frame-by-frame path.
+	/// Returns the original image when CoreImage cannot process it.
+	///
+	/// ## Usage
+	///
+	/// ```swift
+	/// let blurred = UIImage.starFilled.gaussianBlur(radius: 8)
+	/// ```
 	///
 	/// - Parameter radius: The radius of the gaussian blur effect. The default value is 5.0
 	/// - Returns: The blurred new image.
+	/// - Complexity: O(n) in the pixel count `n` for a fixed radius. The cost also grows with the radius.
 	func gaussianBlur(radius: CGFloat = 5.0) -> UIImage {
 		guard let ciImage = CIImage(image: self) else { return self }
 		let filter = CIFilter(name: "CIGaussianBlur")!
@@ -243,9 +354,12 @@ public extension UIImage {
 
 // MARK: - Extension - UITraitCollection
 
+/// Trait collections used by the image lookup helpers.
 public extension UITraitCollection {
 	
-	/// Returns the current preferred locale direction.
+	/// A trait collection whose layout direction follows the user's preferred locale.
+	///
+	/// The layout direction is `rightToLeft` when the preferred locale is a right-to-left language, and `leftToRight` otherwise.
 	static var preferredLocaleDirection: Self { .init(layoutDirection: Locale.preferredLocale.isRTL ? .rightToLeft : .leftToRight) }
 }
 #endif

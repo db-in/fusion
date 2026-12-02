@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Fusion · The production toolkit Apple apps ship with</title>
+<meta name="description" content="Fusion is a single Swift framework for iOS, macOS, tvOS and watchOS: typed storage with live bindings, an image pipeline that respects memory, Codable REST, tweens that survive backgrounding, and measured hot paths.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Fusion · The production toolkit Apple apps ship with">
+<meta property="og:description" content="Typed storage, live bindings, image pipeline, REST and tweens for Apple platforms. Documentation and measured benchmarks.">
+<meta property="og:url" content="https://db-in.github.io/fusion/">
+<meta property="og:image" content="https://db-in.github.io/fusion/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=JetBrains+Mono:wght@400;600&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="nav.css">
+</head>
+<body>
+<canvas class="orbit-bg" id="orbit" aria-hidden="true"></canvas>
+
+<main class="wrap">
+	<section class="hero">
+		<button class="theme" id="theme" type="button" aria-label="Toggle theme" title="Toggle theme">
+			<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+			<svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.4 8.4 0 0 1 9.4 4a8.4 8.4 0 1 0 10.6 10.6z"/></svg>
+		</button>
+
+		<div class="hero-inner">
+			<div class="badges reveal">
+				<span class="badge"><i></i>v2.1.1</span>
+				<span class="badge">iOS 17 · macOS 14 · tvOS 17 · watchOS 10</span>
+				<span class="badge">Swift 6</span>
+			</div>
+			<div class="mark reveal"><img src="logo.png" width="108" height="108" alt=""></div>
+			<h1 class="title reveal">Fusion</h1>
+			<p class="pitch reveal">The production toolkit Apple apps actually ship with. <strong>Typed storage with live bindings</strong>, an image pipeline that respects memory, Codable REST, and tweens that survive backgrounding.</p>
+			<div class="hero-cta reveal">
+				<a class="btn primary" href="#paths">Explore Fusion
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+				</a>
+				<a class="btn" href="https://github.com/db-in/fusion">GitHub
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+				</a>
+			</div>
+
+			<div class="stats glass reveal">
+				<div class="stat"><b>5 ns</b><small>Silent logger call</small></div>
+				<div class="stat"><b>6 ns</b><small>ThreadSafe read</small></div>
+				<div class="stat"><b>74 ns</b><small>InMemoryCache getOrSet</small></div>
+				<div class="stat"><b>2.8 ms</b><small>1024→128 image decode</small></div>
+			</div>
+		</div>
+	</section>
+
+	<section class="section-head reveal" id="paths">
+		<span class="eyebrow">Two ways in</span>
+		<h2>Learn it. Or measure it.</h2>
+		<p>Read the Apple-style reference for every API, or open the live benchmark dashboard and see what each call costs on your hardware.</p>
+	</section>
+
+	<section class="paths">
+		<a class="path docs glass reveal" href="/fusion/docs/documentation/fusion/">
+			<div class="path-top">
+				<span class="path-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h10.5a2.5 2.5 0 0 1 2.5 2.5v12.5H7.5A2.5 2.5 0 0 1 5 17z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H18M9 8.5h6M9 11.5h4"/></svg></span>
+				<span class="path-count">Reference · guides</span>
+			</div>
+			<h3>Documentation</h3>
+			<p>Apple-style DocC for every module: storage, networking, animation, image loading and UI. Guides, a cheat sheet and the full API reference, searchable.</p>
+			<div class="path-visual" aria-hidden="true">
+				<svg viewBox="0 0 520 220" preserveAspectRatio="xMidYMid slice">
+					<rect x="18" y="18" width="130" height="184" rx="12" fill="none" stroke="currentColor" stroke-opacity=".18"/>
+					<g fill="currentColor" fill-opacity=".28"><rect x="34" y="40" width="70" height="8" rx="4"/><rect x="34" y="62" width="92" height="6" rx="3"/><rect x="34" y="78" width="80" height="6" rx="3"/><rect x="34" y="94" width="88" height="6" rx="3"/><rect x="34" y="110" width="64" height="6" rx="3"/></g>
+					<rect x="168" y="18" width="334" height="184" rx="12" fill="none" stroke="currentColor" stroke-opacity=".18"/>
+					<rect x="190" y="42" width="180" height="16" rx="8" style="fill:var(--glow)" fill-opacity=".9"/>
+					<g fill="currentColor" fill-opacity=".22"><rect x="190" y="78" width="290" height="7" rx="3.5"/><rect x="190" y="95" width="260" height="7" rx="3.5"/><rect x="190" y="112" width="282" height="7" rx="3.5"/></g>
+					<rect x="190" y="136" width="290" height="48" rx="10" fill="currentColor" fill-opacity=".08"/>
+					<g font-family="JetBrains Mono, monospace" font-size="12" fill="currentColor" fill-opacity=".75"><text x="204" y="165"><tspan style="fill:var(--glow)">@Stored</tspan>(AppStorage.self, key: .session)</text></g>
+				</svg>
+			</div>
+			<div class="chips"><span class="chip">Storage</span><span class="chip">Networking</span><span class="chip">Animation</span><span class="chip">Images</span></div>
+			<span class="path-go">Open the documentation
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+			</span>
+		</a>
+
+		<a class="path bench glass reveal" href="/fusion/benchmarks/">
+			<div class="path-top">
+				<span class="path-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(60 12 12)"/></svg></span>
+				<span class="path-count">Measured · history</span>
+			</div>
+			<h3>Benchmarks</h3>
+			<p>The live dashboard for every hot path. Baseline, best, worst and current runs, platform parity for macOS and iOS, the full history, and a replay of the last run.</p>
+			<div class="path-visual" aria-hidden="true">
+				<svg viewBox="0 0 520 220" preserveAspectRatio="xMidYMid slice">
+					<g>
+						<rect x="32" y="150" width="30" height="40" rx="6" fill="var(--glow)" fill-opacity=".35"/>
+						<rect x="78" y="128" width="30" height="62" rx="6" fill="var(--glow)" fill-opacity=".45"/>
+						<rect x="124" y="142" width="30" height="48" rx="6" fill="var(--glow)" fill-opacity=".35"/>
+						<rect x="170" y="98" width="30" height="92" rx="6" fill="var(--glow)" fill-opacity=".55"/>
+						<rect x="216" y="116" width="30" height="74" rx="6" fill="var(--glow)" fill-opacity=".45"/>
+						<rect x="262" y="84" width="30" height="106" rx="6" fill="var(--glow)" fill-opacity=".6"/>
+						<rect x="308" y="108" width="30" height="82" rx="6" fill="var(--glow)" fill-opacity=".45"/>
+						<rect x="354" y="136" width="30" height="54" rx="6" fill="var(--glow)" fill-opacity=".35"/>
+						<rect x="400" y="120" width="30" height="70" rx="6" fill="var(--glow)" fill-opacity=".5"/>
+						<rect x="446" y="150" width="30" height="40" rx="6" fill="var(--glow)" fill-opacity=".35"/>
+					</g>
+					<path d="M24 92 C 110 70, 170 110, 262 70 S 420 40, 496 58" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="2" stroke-dasharray="4 6"/>
+					<circle cx="262" cy="70" r="6" style="fill:var(--glow)"/>
+					<circle cx="262" cy="70" r="14" fill="none" style="stroke:var(--glow)" stroke-opacity=".4"/>
+				</svg>
+			</div>
+			<div class="chips"><span class="chip">Baseline</span><span class="chip">Best · Worst</span><span class="chip">History</span><span class="chip">Replay</span></div>
+			<span class="path-go">Open the benchmarks
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+			</span>
+		</a>
+	</section>
+
+	<section class="section-head reveal" id="install">
+		<span class="eyebrow">Install</span>
+		<h2>One line in Package.swift.</h2>
+		<p>Swift Package Manager is the recommended path. CocoaPods and Carthage are supported too.</p>
+	</section>
+
+	<section class="install glass reveal">
+		<div>
+			<h3>Typed, measured, ready to ship.</h3>
+			<p>Add the package, import it, and every API in the docs is available across iOS, macOS, tvOS and watchOS.</p>
+			<ul>
+				<li>Storage with live bindings over memory, files, UserDefaults or Keychain</li>
+				<li>Image pipeline with coalesced downloads and downsampled decodes</li>
+				<li>Codable REST, tweens and UI flow helpers with no glue code</li>
+			</ul>
+		</div>
+		<div class="code">
+			<div class="code-head">
+				<span class="dots"><i></i><i></i><i></i></span>
+				<span>Package.swift</span>
+				<button class="copy" id="copy" type="button">Copy</button>
+			</div>
+			<pre id="snippet"><span class="tok-k">dependencies</span>: [
+    <span class="tok-f">.package</span>(
+        url: <span class="tok-s">"https://github.com/db-in/fusion.git"</span>,
+        from: <span class="tok-s">"2.1.1"</span>
+    )
+]
+
+<span class="tok-k">import</span> Fusion</pre>
+		</div>
+	</section>
+
+	<div class="platforms reveal">
+		<span class="badge">iOS 17+</span>
+		<span class="badge">macOS 14+</span>
+		<span class="badge">tvOS 17+</span>
+		<span class="badge">watchOS 10+</span>
+		<span class="badge">Swift 5.0+</span>
+	</div>
+</main>
+
+<footer class="wrap foot">
+	<div class="foot-brand"><img src="logo.png" alt="">Fusion · MIT · Diney Bomfim</div>
+	<nav aria-label="Footer">
+		<a href="/fusion/docs/documentation/fusion/">Documentation</a>
+		<a href="/fusion/benchmarks/">Benchmarks</a>
+		<a href="https://swiftpackageindex.com/db-in/fusion">Swift Package Index</a>
+		<a href="https://github.com/db-in/fusion">GitHub</a>
+	</nav>
+</footer>
+
+<script src="app.js" defer></script>
+<script src="nav.js" defer></script>
+</body>
+</html>

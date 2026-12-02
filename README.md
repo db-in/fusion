@@ -58,7 +58,7 @@ Run it yourself:
 - Double-click **`Run Benchmarks.command`**, or
 - In Xcode: scheme **Benchmarks** → **⌘B**
 
-Results open in [`Benchmarks/report.html`](Benchmarks/report.html) (**Baseline · Best · Worst · Current**). History: [`Benchmarks/HISTORY.md`](Benchmarks/HISTORY.md). How to run: [Benchmarks/README.md](Benchmarks/README.md). Budgets and rules: [PERFORMANCE.md](PERFORMANCE.md).
+Results open in [`Benchmarks/report.html`](Benchmarks/report.html) (**Baseline · Best · Worst · Current**), and the latest snapshot is published at [db-in.github.io/fusion/benchmarks](https://db-in.github.io/fusion/benchmarks/). History: [`Benchmarks/HISTORY.md`](Benchmarks/HISTORY.md). How to run: [Benchmarks/README.md](Benchmarks/README.md). Budgets and rules: [PERFORMANCE.md](PERFORMANCE.md).
 
 ---
 
@@ -215,9 +215,13 @@ github "db-in/fusion" ~> 2.1.1
 
 ## Documentation & samples
 
-- [API documentation](https://db-in.github.io/fusion/)
+- Website: [db-in.github.io/fusion](https://db-in.github.io/fusion/), with the [documentation](https://db-in.github.io/fusion/docs/documentation/fusion/) and the [benchmarks](https://db-in.github.io/fusion/benchmarks/) on GitHub Pages
+- [API documentation](https://db-in.github.io/fusion/docs/documentation/fusion/), also listed on the [Swift Package Index](https://swiftpackageindex.com/db-in/fusion/documentation)
+- To browse the whole site locally, double-click **`Run-Website.command`** at the repo root (builds the docs, then opens the browser)
+- Inside Xcode, open the project and press **⌃⇧⌘D** (Product → Build Documentation) to browse the same docs offline
+- Start with the [AI and developer cheat sheet](Fusion/Core/Sources/Fusion.docc/CheatSheet.md) for the decision tables and canonical snippets for every storage, networking, animation and image pattern
 - Sample apps in this repo for iOS, macOS, tvOS, watchOS, and visionOS
-- [Benchmarks](Benchmarks/README.md) — methodology, history, and live HTML report
+- [Benchmarks](Benchmarks/README.md) — methodology, history, and live HTML report ([published here](https://db-in.github.io/fusion/benchmarks/))
 
 ---
 

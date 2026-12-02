@@ -24,28 +24,66 @@ fileprivate extension String {
 
 // MARK: - Type -
 
-/// Keychain is a key-value storage. Each instance can be configured differently,
-/// although the underlaying data persistence is the same. The Keychain store is attached to the
-/// main bundle.
+/// A key-value store for small secrets, backed by the system Keychain.
 ///
-/// The quickly access to it is provide by subscript, which can fetch, save and delete values.
+/// Use `Keychain` for tokens, passwords, and other values that must not sit in plain files or in
+/// `UserDefaults`. Every instance reads and writes the same items, scoped to the app's bundle identifier,
+/// so instances are interchangeable. Values are raw `Data`: encode your own types before storing them.
 ///
-/// - Example:
-///```
-/// 	let myKeychain = Keychain()
-///		myKeychain["key"] = "value"
-///		print(myKeychain["key"] == "value")
-///		myKeychain["key"] = nil
-///		prin(myKeychain["key"] == nil)
-///```
+/// ```text
+/// keychain[key] = value  ──► set(_:key:) ──► SecItemCopyMatching
+///                                                ├─ found  ──► SecItemUpdate
+///                                                └─ absent ──► SecItemAdd
+/// keychain[key]          ──► getData(_:) ──► SecItemCopyMatching
+/// keychain[key] = nil    ──► remove(_:)  ──► SecItemDelete
+/// ```
+///
+/// ## Usage
+///
+/// ```swift
+/// let keychain = Keychain()
+///
+/// keychain["refreshToken"] = Data("eyJhbGciOi".utf8)
+///
+/// if let token = keychain["refreshToken"] {
+///     print(String(decoding: token, as: UTF8.self))
+/// }
+///
+/// keychain["refreshToken"] = nil
+/// ```
+///
+/// ## Behind the scenes
+///
+/// 1. Each call builds a new query dictionary: a generic password item whose service is `Bundle.main.bundleIdentifier` and whose account is the key.
+/// 2. `set` looks the item up first, then updates it if it exists or adds it if it does not.
+/// 3. Writes store the value with `kSecAttrAccessibleAfterFirstUnlock` and `kSecAttrSynchronizable` set to `false`.
+/// 4. Reads and deletes match items with either synchronizable setting and return at most one match.
+/// 5. The system Keychain is the only storage. The class keeps no cache and has no stored properties.
+///
+/// ## Thread safety
+///
+/// `Keychain` holds no mutable state, and each call uses only its own locals, so there is no lock to take and calls from any thread are independent. `set` is a lookup followed by a write, though. Two threads writing the same key can both see the item as absent, so one write fails and is logged and the stored value depends on timing. Serialize writes to one key on a single queue when the final value matters.
+///
+/// ## Performance
+///
+/// The baseline `testKeychainWriteAndRead` benchmark runs one set and one get per operation: 10,150,276 ns per operation on macOS and 2,310,004 ns on iOS. The cost comes from the Security framework round trips (two for a set, one for a get), so avoid rewriting values that have not changed.
+///
+/// - Complexity: O(1) per call in app code. The internal cost of the Security framework is not included.
+/// - Important: `Keychain` has no public initializer, so `Keychain()` is available inside the Fusion module. Outside the module, use `Keychain.shared`, which is typed as ``DataStorageable``.
+/// - Important: Failures never throw. Every status other than success is written to `Logger.global`, including a missing item on read.
+/// - Important: Items written here are not synchronized through iCloud Keychain (`kSecAttrSynchronizable` is `false`).
+/// - SeeAlso: ``DataStorageable``, ``Keychain/getData(_:)``, ``Keychain/set(_:key:)``, ``Keychain/remove(_:)``
 public class Keychain {
 
 // MARK: - Properties
 	
-	/// Subscript for accessing and modifying data in the Keychain.
+	/// Reads, stores, or removes the data for a key.
 	///
-	/// - Parameter key: The key associated with the data.
-	/// - Returns: The data associated with the specified key, or `nil` if no data is found.
+	/// Reading calls ``Keychain/getData(_:)``, assigning a value calls ``Keychain/set(_:key:)``, and assigning `nil` calls ``Keychain/remove(_:)``.
+	///
+	/// - Parameter key: The account name that identifies the item.
+	/// - Returns: The stored data, or `nil` when no item exists or the read fails.
+	/// - Complexity: O(1) per access in app code. A read makes one Security call, and a write makes two.
 	public subscript(key: String) -> Data? {
 		get { getData(key) }
 		set {
@@ -68,7 +106,6 @@ public class Keychain {
 		dict[.keyClass] = kSecClassGenericPassword
 		dict[.keySynchronizable] = kSecAttrSynchronizableAny
 		dict[.keyService] = Bundle.main.bundleIdentifier
-//		dict[.keyAccessGroup] = "group"
 		
 		return dict
 	}
@@ -92,10 +129,13 @@ public class Keychain {
 
 // MARK: - Exposed Methods
 	
-	/// Retrieves the data associated with the specified key from the Keychain.
+	/// Returns the data stored under a key.
 	///
-	/// - Parameter key: The key associated with the data.
-	/// - Returns: The data associated with the specified key, or `nil` if no data is found.
+	/// Any status other than success is written to `Logger.global`, including a missing item.
+	///
+	/// - Parameter key: The account name that identifies the item.
+	/// - Returns: The stored data, or `nil` when no item exists or the lookup fails.
+	/// - Complexity: O(1) in app code. One `SecItemCopyMatching` call.
 	public func getData(_ key: String) -> Data? {
 		
 		var result: AnyObject?
@@ -116,11 +156,14 @@ public class Keychain {
 		}
 	}
 	
-	/// Stores the specified data in the Keychain with the given key.
+	/// Stores data under a key, replacing the value if the key already exists.
+	///
+	/// Failures are written to `Logger.global` and are not thrown.
 	///
 	/// - Parameters:
-	///   - value: The data to be stored in the Keychain.
-	///   - key: The key associated with the data.
+	///   - value: The data to store.
+	///   - key: The account name that identifies the item.
+	/// - Complexity: O(1) in app code. Two Security calls: a lookup, then an update or an add.
 	public func set(_ value: Data, key: String) {
 		var query = queries()
 		query[.keyAccount] = key
@@ -151,9 +194,12 @@ public class Keychain {
 		}
 	}
 	
-	/// Removes the data associated with the specified key from the Keychain.
+	/// Deletes the item stored under a key.
 	///
-	/// - Parameter key: The key associated with the data to be removed.
+	/// Removing a key that has no item does nothing and logs nothing.
+	///
+	/// - Parameter key: The account name that identifies the item.
+	/// - Complexity: O(1) in app code. One `SecItemDelete` call.
 	public func remove(_ key: String) {
 		var query = queries()
 		query[.keyAccount] = key

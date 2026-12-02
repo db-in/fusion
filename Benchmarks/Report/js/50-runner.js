@@ -241,6 +241,7 @@ const Desk = (() => {
 		if (kind === "xcode") return `<div class="note">Started from <b>Xcode ⌘B</b> on the <b>Benchmarks</b> scheme. Press Stop in Xcode to cancel.</div>`;
 		if (kind === "command") return `<div class="note">Started from <b>Run Benchmarks.command</b>. Press Ctrl-C in Terminal to cancel.</div>`;
 		if (kind === "replay") return `<div class="note">This is a <b>replay</b> of a recorded run, animated from its saved results.</div>`;
+		if (HOSTED) return `<div class="note">This is a <b>published snapshot</b> of the latest runs. To stream a live run, execute <b>Scripts/benchmark.sh</b> on a Mac, or press <b>⌘B</b> on the <b>Benchmarks</b> scheme.</div>`;
 		return `<div class="note">Start a run with <b>Run Benchmarks.command</b> or <b>⌘B</b> on the <b>Benchmarks</b> scheme. This page opens and streams it live.</div>`;
 	}
 

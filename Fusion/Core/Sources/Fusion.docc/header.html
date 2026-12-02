@@ -1,0 +1,142 @@
+<style>
+:host {
+	--bar-bg: linear-gradient(180deg, rgba(13, 28, 31, .86), rgba(8, 17, 19, .78));
+	--bar-line: rgba(160, 220, 215, .14);
+	--bar-line-2: rgba(160, 220, 215, .26);
+	--bar-glass: rgba(24, 46, 50, .72);
+	--bar-ink: #e8f0ef;
+	--bar-ink-2: #9db3b3;
+	--bar-hover: rgba(160, 220, 215, .1);
+	--bar-accent: #f4d28e;
+	--bar-on-accent: #081113;
+	--bar-teal: #43d6c0;
+	--bar-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
+@media (prefers-color-scheme: light) {
+	:host(:not([data-theme="dark"])) {
+		--bar-bg: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(233, 240, 239, .8));
+		--bar-line: rgba(20, 60, 60, .14);
+		--bar-line-2: rgba(20, 60, 60, .26);
+		--bar-glass: rgba(255, 255, 255, .82);
+		--bar-ink: #10201f;
+		--bar-ink-2: #4b6262;
+		--bar-hover: rgba(20, 60, 60, .08);
+		--bar-accent: #9a6a12;
+		--bar-on-accent: #ffffff;
+		--bar-teal: #0f8f80;
+		--bar-shadow: 0 10px 30px rgba(20, 50, 50, .12);
+	}
+}
+:host([data-theme="light"]) {
+	--bar-bg: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(233, 240, 239, .8));
+	--bar-line: rgba(20, 60, 60, .14);
+	--bar-line-2: rgba(20, 60, 60, .26);
+	--bar-glass: rgba(255, 255, 255, .82);
+	--bar-ink: #10201f;
+	--bar-ink-2: #4b6262;
+	--bar-hover: rgba(20, 60, 60, .08);
+	--bar-accent: #9a6a12;
+	--bar-on-accent: #ffffff;
+	--bar-teal: #0f8f80;
+	--bar-shadow: 0 10px 30px rgba(20, 50, 50, .12);
+}
+.fusion-bar {
+	position: sticky;
+	top: 0;
+	z-index: 1000;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	height: 56px;
+	padding: 0 18px;
+	background: var(--bar-bg);
+	border-bottom: 1px solid var(--bar-line);
+	box-shadow: var(--bar-shadow);
+	backdrop-filter: blur(18px) saturate(1.3);
+	-webkit-backdrop-filter: blur(18px) saturate(1.3);
+	font: 600 13px/1 "Public Sans", -apple-system, system-ui, sans-serif;
+	color: var(--bar-ink);
+}
+.fusion-bar::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 1px;
+	background: linear-gradient(90deg, transparent, var(--bar-teal), var(--bar-accent), transparent);
+	opacity: .55;
+	pointer-events: none;
+}
+.fusion-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--bar-ink);
+	text-decoration: none;
+	font: 700 18px/1 "Bricolage Grotesque", system-ui, sans-serif;
+	letter-spacing: -.02em;
+}
+.fusion-brand img { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 18px rgba(67, 214, 192, .35); }
+.fusion-actions { display: flex; align-items: center; gap: 10px; }
+.fusion-links {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 4px;
+	border-radius: 999px;
+	background: var(--bar-glass);
+	border: 1px solid var(--bar-line);
+}
+.fusion-links a {
+	color: var(--bar-ink-2);
+	text-decoration: none;
+	padding: 8px 14px;
+	border-radius: 999px;
+	transition: color .2s, background .2s;
+}
+.fusion-links a:hover { color: var(--bar-ink); background: var(--bar-hover); }
+.fusion-links a[aria-current="page"] { color: var(--bar-on-accent); background: var(--bar-accent); }
+.fusion-theme {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 38px;
+	height: 38px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--bar-line-2);
+	background: var(--bar-glass);
+	cursor: pointer;
+	transition: transform .45s cubic-bezier(.2, .9, .3, 1.2), border-color .2s;
+}
+.fusion-theme:hover { border-color: var(--bar-accent); }
+.fusion-theme.press { transform: rotate(25deg) scale(.92); }
+.fusion-theme svg { grid-area: 1 / 1; width: 18px; height: 18px; transition: opacity .3s, transform .45s cubic-bezier(.2, .9, .3, 1.2); }
+.fusion-theme .sun { fill: none; stroke: var(--bar-accent); stroke-width: 1.8; stroke-linecap: round; }
+.fusion-theme .sun circle { fill: var(--bar-accent); }
+.fusion-theme .moon { fill: var(--bar-accent); }
+.fusion-theme[data-mode="dark"] .sun { opacity: 0; transform: rotate(-90deg) scale(.4); }
+.fusion-theme[data-mode="light"] .moon { opacity: 0; transform: rotate(90deg) scale(.4); }
+@media (max-width: 600px) {
+	.fusion-bar { padding: 0 12px; gap: 8px; }
+	.fusion-brand span { display: none; }
+	.fusion-links a { padding: 7px 10px; font-size: 12px; }
+}
+</style>
+<div class="fusion-bar">
+	<a class="fusion-brand" href="/fusion/"><img src="/fusion/logo.png" alt=""><span>Fusion</span></a>
+	<div class="fusion-actions">
+		<nav class="fusion-links" aria-label="Fusion sites">
+			<a href="/fusion/">Home</a>
+			<a href="/fusion/docs/documentation/fusion/" aria-current="page">Docs</a>
+			<a href="/fusion/benchmarks/">Benchmarks</a>
+			<a href="https://github.com/db-in/fusion">GitHub</a>
+		</nav>
+		<button class="fusion-theme" id="fusion-theme" type="button" aria-label="Toggle theme" title="Toggle theme">
+			<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+			<svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.4 8.4 0 0 1 9.4 4a8.4 8.4 0 1 0 10.6 10.6z"/></svg>
+		</button>
+	</div>
+</div>

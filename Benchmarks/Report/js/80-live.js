@@ -222,6 +222,7 @@ const Live = (() => {
 	return {
 		start() {
 			Header.live(headerInfo());
+			if (HOSTED) return;
 			poll();
 			timer = setInterval(poll, 1000);
 			setInterval(() => Header.live(headerInfo()), 5000);
