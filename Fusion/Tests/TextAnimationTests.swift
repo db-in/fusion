@@ -141,6 +141,42 @@ extension FusionSuite {
 			#expect(TextUpdateModifier.quantized(1_250.9, decimals: 0) == 1_250)
 			#expect(TextUpdateModifier.quantized(1_250.129, decimals: 2) == TextUpdateModifier.quantized(1_250.124, decimals: 2))
 		}
+		
+		@Test
+		func throttleDelay_InsideWindow_ShouldReturnRemainingTime() {
+			let last = Date(timeIntervalSinceReferenceDate: 0)
+			let delay = TextUpdateModifier.throttleDelay(since: last, now: last.addingTimeInterval(0.1), interval: 0.3)
+			#expect(abs(delay - 0.2) < 0.000_001)
+		}
+		
+		@Test
+		func throttleDelay_AtWindowEdge_ShouldReturnZero() {
+			let last = Date(timeIntervalSinceReferenceDate: 0)
+			#expect(TextUpdateModifier.throttleDelay(since: last, now: last.addingTimeInterval(0.3), interval: 0.3) == 0)
+		}
+		
+		@Test
+		func throttleDelay_AfterWindow_ShouldReturnZero() {
+			let last = Date(timeIntervalSinceReferenceDate: 0)
+			#expect(TextUpdateModifier.throttleDelay(since: last, now: last.addingTimeInterval(5), interval: 0.3) == 0)
+		}
+		
+		@Test
+		func throttleDelay_FirstChange_ShouldReturnZero() {
+			#expect(TextUpdateModifier.throttleDelay(since: .distantPast, now: .now, interval: 0.3) == 0)
+		}
+		
+		@Test
+		func throttleDelay_WithZeroInterval_ShouldReturnZero() {
+			let last = Date(timeIntervalSinceReferenceDate: 0)
+			#expect(TextUpdateModifier.throttleDelay(since: last, now: last, interval: 0) == 0)
+		}
+		
+		@Test
+		func throttleDelay_WithNegativeInterval_ShouldReturnZero() {
+			let last = Date(timeIntervalSinceReferenceDate: 0)
+			#expect(TextUpdateModifier.throttleDelay(since: last, now: last, interval: -1) == 0)
+		}
 	}
 }
 #endif

@@ -9,6 +9,9 @@ source text changes (.task(id: content))
 first appearance? --yes--> show value, no animation
         | no
         v
+inside throttle window? --yes--> sleep for the rest of it (a newer value cancels it)
+        | no
+        v
 animate(to:) ----------------------------------------------+
    counting   --> Tween "value"    --> updateDisplay      |
    scramble   --> Tween "progress" --> updateScramble     |
@@ -29,6 +32,10 @@ animate(to:) ----------------------------------------------+
 | `.wave(amplitude:)` | `WaveTextRenderer` driven by a cycle counter | Done in the renderer | Needs iOS 18, tvOS 18, or visionOS 2. Other platforms use `numericText`. |
 
 `Tween`-based styles (`counting`, `scramble`) use `fps` and `duration`. The other styles use `duration` and the easing curve only.
+
+## Throttle
+
+Every style starts at most one animation per `throttle` seconds. The default is `0.3`. The first change after a quiet period animates right away. A change inside the window waits until the window ends, and a newer change replaces the waiting one, so only the latest value animates. With ten changes in one second, animations start at `0`, `0.3`, `0.6`, and `0.9` seconds. The last value is always shown, at most `throttle` seconds late. Pass `throttle: 0`, or any negative value, to animate every change.
 
 ## Segments
 
@@ -85,7 +92,7 @@ PERFORMANCE.md applies these budgets: 5 µs per frame, 50 µs per value change, 
 - Using `.wave` and expecting it on iOS 17. Those platforms fall back to `numericText`.
 - Passing a value in a different locale format than the one the modifier parses. Parsing and formatting use `Locale.preferredLocale`.
 - Setting `fps` above the default `60` and expecting a smoother result. Frames are produced by the tween's `fps` throttle and the display driver, and more frames mean more rebuilds.
-- Changing the source faster than `duration`. Each change stops the running `counting` tween and starts a new one from the value currently on screen. If the running count hasn't moved off its start yet, the new tween starts from the previous target instead.
+- Changing the source faster than `duration` with a `throttle` shorter than `duration`. Each change stops the running `counting` tween and starts a new one from the value currently on screen. If the running count hasn't moved off its start yet, the new tween starts from the previous target instead.
 
 ## See also
 
@@ -96,5 +103,5 @@ PERFORMANCE.md applies these budgets: 5 µs per frame, 50 µs per value change, 
 - ``Tween``
 - ``Ease``
 - ``TextConvertible``
-- `View.textTransition(_:style:duration:animationCurve:fps:)`
-- ``TextConvertible/textAnimated(style:duration:animationCurve:fps:)``
+- `View.textTransition(_:style:duration:animationCurve:fps:throttle:)`
+- ``TextConvertible/textAnimated(style:duration:animationCurve:fps:throttle:)``

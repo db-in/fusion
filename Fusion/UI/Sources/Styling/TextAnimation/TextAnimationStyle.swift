@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The animation used to change the numeric part of a text.
 ///
-/// Each style decides how the old number turns into the new one. Use `counting` when the user should see every value on the way, such as a balance or a score. Use `numericText` for a quick morph with the least work, `odometer` for a mechanical roll, `scramble` for a reveal that settles digit by digit, and `wave` for a ripple on iOS 18 and later. Pass a style to `View.textTransition(_:style:duration:animationCurve:fps:)` or `TextConvertible.textAnimated(style:duration:animationCurve:fps:)`.
+/// Each style decides how the old number turns into the new one. Use `counting` when the user should see every value on the way, such as a balance or a score. Use `numericText` for a quick morph with the least work, `odometer` for a mechanical roll, `scramble` for a reveal that settles digit by digit, and `wave` for a ripple on iOS 18 and later. Pass a style to `View.textTransition(_:style:duration:animationCurve:fps:throttle:)` or `TextConvertible.textAnimated(style:duration:animationCurve:fps:throttle:)`.
 ///
 /// ```text
 ///  "Score 1,250 pts" changes to "Score 1,300 pts"
@@ -66,7 +66,7 @@ import SwiftUI
 /// - Complexity: O(1) to choose a style. Per frame, `odometer` and `wave` cost O(*d*), where *d* is the length of the number. `counting` and `scramble` rebuild the text, which is O(*L*), where *L* is the length of the source text.
 /// - Important: `wave` requires iOS 18, tvOS 18, or visionOS 2. Other platforms draw it as `numericText`.
 /// - Important: Only the first number in the text is animated.
-/// - Important: The default style of `View.textTransition(_:style:duration:animationCurve:fps:)` and `TextConvertible.textAnimated(style:duration:animationCurve:fps:)` is `counting`.
+/// - Important: The default style of `View.textTransition(_:style:duration:animationCurve:fps:throttle:)` and `TextConvertible.textAnimated(style:duration:animationCurve:fps:throttle:)` is `counting`.
 /// - SeeAlso: ``TextUpdateModifier``, ``Ease``, ``Tween``.
 public enum TextAnimationStyle {
 	

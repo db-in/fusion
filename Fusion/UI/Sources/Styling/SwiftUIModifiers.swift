@@ -528,14 +528,16 @@ public extension View {
 	///   - duration: The duration of the animation when transitioning between values. Default is `Constant.duration`.
 	///   - animationCurve: The easing curve used for the animation. Default is `.smoothOut`.
 	///   - fps: The frames per second rate for the frame based styles. Default is `60.0`.
+	///   - throttle: The minimum time, in seconds, between the starts of two animations. Changes inside the window are merged and only the latest value animates. Default is `0.3`. Pass `0` or less to animate every change.
 	/// - Returns: A modified view with animated text transitions.
 	/// - Complexity: O(n) per text update, where n is the number of characters, because the attributed text is rebuilt for each frame.
 	func textTransition(_ text: TextConvertible,
 						style: TextAnimationStyle = .counting,
 						duration: Double = Constant.duration,
 						animationCurve: Ease = .smoothOut,
-						fps: FPoint = 60.0) -> some View {
-		modifier(TextUpdateModifier(sourceText: text, style: style, duration: duration, ease: animationCurve, fps: fps))
+						fps: FPoint = 60.0,
+						throttle: TimeInterval = 0.3) -> some View {
+		modifier(TextUpdateModifier(sourceText: text, style: style, duration: duration, ease: animationCurve, fps: fps, throttle: throttle))
 	}
 	
 	/// Applies rounded corners to specific corners of the view.
@@ -576,13 +578,15 @@ public extension TextConvertible {
 	///   - duration: The duration of the animation when transitioning between values. Default is `Constant.duration`.
 	///   - animationCurve: The easing curve used for the animation. Default is `.smoothOut`.
 	///   - fps: The frames per second rate for the frame based styles. Default is `60.0`.
+	///   - throttle: The minimum time, in seconds, between the starts of two animations. Changes inside the window are merged and only the latest value animates. Default is `0.3`. Pass `0` or less to animate every change.
 	/// - Returns: A view with animated text transitions applied.
 	/// - Complexity: O(n) per text update, where n is the number of characters.
 	func textAnimated(style: TextAnimationStyle = .counting,
 					  duration: Double = Constant.duration,
 					  animationCurve: Ease = .smoothOut,
-					  fps: FPoint = 60.0) -> some View {
-		Text(verbatim: "").textTransition(self, style: style, duration: duration, animationCurve: animationCurve, fps: fps)
+					  fps: FPoint = 60.0,
+					  throttle: TimeInterval = 0.3) -> some View {
+		Text(verbatim: "").textTransition(self, style: style, duration: duration, animationCurve: animationCurve, fps: fps, throttle: throttle)
 	}
 }
 #endif

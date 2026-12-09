@@ -16,7 +16,7 @@ A dense reference for AI coding agents that write app code with Fusion. Pick the
 | Call a JSON API | ``RESTBuilder`` with `execute` | <doc:NetworkToStorage> |
 | Store an API response | `store(_:nonDestructive:_:)` or `map(_:nonDestructive:to:)` | <doc:NetworkToStorage> |
 | Animate a view | ``Tween`` (UIKit: iOS, tvOS, visionOS) | <doc:AnimationWithTween> |
-| Animate a number in text | `textAnimated(style:duration:animationCurve:fps:)` (UIKit, not watchOS) | <doc:TextAnimations> |
+| Animate a number in text | `textAnimated(style:duration:animationCurve:fps:throttle:)` (UIKit, not watchOS) | <doc:TextAnimations> |
 | Load a remote image in SwiftUI | ``AsyncImageCached`` | <doc:ImagePipeline> |
 | Navigate with a flow | ``UserFlow`` with `startAsPush()`, `startAsRoot()` or `startAsModal(withNavigation:style:)` | <doc:CheatSheet> |
 

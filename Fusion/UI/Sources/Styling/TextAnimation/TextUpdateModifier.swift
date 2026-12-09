@@ -7,7 +7,7 @@ import SwiftUI
 
 /// A view modifier that animates the numeric part of a text whenever its source content changes.
 ///
-/// `TextUpdateModifier` finds the first number in the text, such as `1,250.50`, and animates only that part. The prefix, the suffix, and the attributes such as font and color stay as they are. Choose it when a label shows a value that changes at runtime and should move smoothly between values. Static text does not need it, because a plain `Text` is cheaper. Apply it with `View.textTransition(_:style:duration:animationCurve:fps:)` or `TextConvertible.textAnimated(style:duration:animationCurve:fps:)`. Its memberwise initializer is internal.
+/// `TextUpdateModifier` finds the first number in the text, such as `1,250.50`, and animates only that part. The prefix, the suffix, and the attributes such as font and color stay as they are. Choose it when a label shows a value that changes at runtime and should move smoothly between values. Static text does not need it, because a plain `Text` is cheaper. Apply it with `View.textTransition(_:style:duration:animationCurve:fps:throttle:)` or `TextConvertible.textAnimated(style:duration:animationCurve:fps:throttle:)`. Its memberwise initializer is internal.
 ///
 /// ```text
 ///  sourceText.content changes (.task(id:))
@@ -16,6 +16,11 @@ import SwiftUI
 ///  first appearance? ── yes ──► prepare(from:): show the value, no animation
 ///          │ no
 ///          ▼
+///  last animation less than throttle ago? ── yes ──► sleep for the rest of the window
+///          │ no                                          │ cancelled by a newer value ──► drop
+///          ▼                                             ▼ finished
+///  animate(to:) ◄────────────────────────────────────────┘
+///          │
 ///  animate(to:) ─┬─ counting ───► Tween "value"    ──► tween(_:values:) ──► updateDisplay
 ///                ├─ scramble ───► Tween "progress" ──► tween(_:values:) ──► updateScramble
 ///                ├─ numericText, odometer ──► withAnimation { prepare(from:) }
@@ -41,11 +46,12 @@ import SwiftUI
 ///
 /// 1. Each new source text is parsed once into a `TextAnimationSegments` value, which holds the prefix, the number, and the suffix.
 /// 2. The first appearance shows the value without animation. Later changes start the animation of the chosen style.
-/// 3. `counting` runs a ``Tween`` from the displayed value to the new one. On each frame the number is rebuilt only when the value truncated to the source decimals changes (see `quantized(_:decimals:)`).
-/// 4. `scramble` runs a ``Tween`` from `0` to `1` on the key `progress`. Digits are settled from left to right as the progress reaches them, and the rest are random.
-/// 5. `numericText` and `odometer` set the new segments inside `withAnimation`, so SwiftUI interpolates the change.
-/// 6. `wave` increments a cycle counter inside `withAnimation`. `WaveText` animates its renderer from that counter.
-/// 7. Each counting tween has a name built from a UUID, so the modifier stops the previous count before it starts a new one.
+/// 3. Animations start at most once per ``throttle`` seconds. A change inside the window waits for the window to end. If a newer value arrives meanwhile, SwiftUI cancels the waiting task, so only the latest value animates. With a throttle of `0.3` and ten changes in one second, animations start at `0`, `0.3`, `0.6`, and `0.9` seconds.
+/// 4. `counting` runs a ``Tween`` from the displayed value to the new one. On each frame the number is rebuilt only when the value truncated to the source decimals changes (see `quantized(_:decimals:)`).
+/// 5. `scramble` runs a ``Tween`` from `0` to `1` on the key `progress`. Digits are settled from left to right as the progress reaches them, and the rest are random.
+/// 6. `numericText` and `odometer` set the new segments inside `withAnimation`, so SwiftUI interpolates the change.
+/// 7. `wave` increments a cycle counter inside `withAnimation`. `WaveText` animates its renderer from that counter.
+/// 8. Each counting tween has a name built from a UUID, so the modifier stops the previous count before it starts a new one.
 ///
 /// ## Thread safety
 ///
@@ -63,6 +69,7 @@ import SwiftUI
 /// - Complexity: O(*L*) per value change, where *L* is the length of the source text. A `counting` or `scramble` frame that rebuilds the text is also O(*L*).
 /// - Important: The `.wave` style needs iOS 18, tvOS 18, or visionOS 2. Other platforms fall back to `numericText`.
 /// - Important: Only `counting` and `scramble` use ``fps``. `duration` is in seconds for every style.
+/// - Important: The throttle applies to every style and is measured from the start of the previous animation. A throttle of `0` or less animates every change right away and skips the throttle bookkeeping.
 /// - Important: An animation starts only when `sourceText.content` changes. A change to attributes alone does not start one. Text without a number is shown unchanged.
 /// - Important: Parsing and formatting use `Locale.preferredLocale`.
 /// - SeeAlso: ``TextAnimationStyle``, ``Ease``, ``Tween``.
@@ -82,6 +89,7 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 	@State private var waveCycle: Double = 0
 	@State private var scrambleSeed: UInt64 = 0x9E3779B97F4A7C15
 	@State private var tweenName: String = UUID().uuidString
+	@State private var lastAnimationDate: Date = .distantPast
 	
 	/// The text to display and animate. A change to its `content` starts a new animation.
 	public let sourceText: TextConvertible
@@ -99,6 +107,9 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 	
 	/// The frame rate of the `counting` and `scramble` tweens. The other styles ignore it.
 	public let fps: FPoint
+	
+	/// The minimum time, in seconds, between the starts of two animations. A value of `0` or less animates every change.
+	public let throttle: TimeInterval
 	
 	private var animation: Animation { ease.animation(duration: duration) }
 	
@@ -163,6 +174,18 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 		return (value * scale).rounded(.towardZero)
 	}
 	
+	/// Returns how long a change waits before it animates, so that animations start at most once per `interval`.
+	///
+	/// - Parameters:
+	///   - last: The start of the previous animation.
+	///   - now: The current date.
+	///   - interval: The minimum time, in seconds, between the starts of two animations.
+	/// - Returns: The remaining time of the window, in seconds, or `0` when the change can animate now.
+	/// - Complexity: O(1).
+	static func throttleDelay(since last: Date, now: Date, interval: TimeInterval) -> TimeInterval {
+		max(0, interval - now.timeIntervalSince(last))
+	}
+	
 	/// Chooses the start value of a new counting tween.
 	///
 	/// If a count is running and has not moved the displayed value off its start yet, the new count starts from the previous target. The display is updated to match. Otherwise the new count starts from the value on screen.
@@ -221,6 +244,20 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 	static func scrambled<G: RandomNumberGenerator>(_ target: String, progress: Double, using generator: inout G) -> String {
 		let digitCount = target.reduce(0) { $1.isWholeNumber ? $0 + 1 : $0 }
 		return scrambled(target, progress: progress, digitCount: digitCount, using: &generator)
+	}
+	
+	private func throttledAnimate(to source: TextConvertible) async {
+		guard throttle > 0 else {
+			animate(to: attributedFrom(source))
+			return
+		}
+		let delay = Self.throttleDelay(since: lastAnimationDate, now: .now, interval: throttle)
+		if delay > 0 {
+			try? await Task.sleep(for: .seconds(delay))
+			guard !Task.isCancelled else { return }
+		}
+		lastAnimationDate = .now
+		animate(to: attributedFrom(source))
 	}
 	
 	private func animate(to attributed: NSAttributedString) {
@@ -298,7 +335,7 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 	
 	/// Returns the styled text and starts an animation whenever the content of ``sourceText`` changes.
 	///
-	/// The first call shows the value without animation. Later changes run the animation of the chosen style. The view gets the accessibility identifier from the original localization key, when there is one.
+	/// The first call shows the value without animation. Later changes run the animation of the chosen style, at most once per ``throttle`` seconds. The view gets the accessibility identifier from the original localization key, when there is one.
 	///
 	/// - Parameter content: The content that the modifier is applied to. It is not used directly, because the styled text replaces it.
 	/// - Returns: The styled text view.
@@ -306,13 +343,12 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 		styledText
 			.accessibilityIdentifier(identifier)
 			.task(id: sourceText.content) {
-				let attributed = attributedFrom(sourceText)
 				if isPrepared {
-					animate(to: attributed)
+					await throttledAnimate(to: sourceText)
 				} else {
 					identifier = sourceText.content.originalKey ?? ""
 					isPrepared = true
-					prepare(from: attributed)
+					prepare(from: attributedFrom(sourceText))
 				}
 			}
 	}
