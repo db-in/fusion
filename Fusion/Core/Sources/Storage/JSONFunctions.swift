@@ -52,7 +52,7 @@ import Foundation
 /// - Complexity: O(c) per decoded value in the worst case, where c is the number of cases of the enum.
 /// - Important: Only unknown raw values fall back. A JSON value of the wrong type, such as a number for a `String` raw value, still throws.
 /// - Important: The fallback is silent. Your code cannot tell that the raw value was unknown, so log it if you need to know.
-/// - SeeAlso: ``CaseDefaultable/defaultCase``, `Decodable.load(jsonString:)`
+/// - SeeAlso: ``CaseDefaultable/defaultCase``, ``CaseInsensitive``, `Decodable.load(jsonString:)`
 public protocol CaseDefaultable: RawRepresentable, Decodable where RawValue: Decodable {
 
 	/// The case used when a raw value cannot be mapped to a known case.
@@ -87,6 +87,71 @@ public extension CaseDefaultable where Self: ExpressibleByStringLiteral, RawValu
 	/// - Complexity: O(c) in the worst case, where c is the number of cases.
 	init(stringLiteral value: String) {
 		self = Self(rawValue: value) ?? Self.defaultCase
+	}
+}
+
+/// A protocol for `String` raw-value enums that match their raw values without regard to letter case.
+///
+/// Use it when two systems spell the same value differently, such as `DARK_MODE` and `dark_mode`. Combine it with ``CaseDefaultable`` to decode JSON in any case and fall back to a default for unknown values.
+///
+/// ```swift
+/// enum Theme: String, CaseDefaultable, CaseInsensitive {
+///     case darkMode = "DARK_MODE"
+///     case light = "LIGHT"
+///
+///     static var defaultCase: Theme { .light }
+/// }
+///
+/// Theme(caseInsensitive: "dark_mode")
+/// let theme = Theme.load(jsonString: #""Dark_Mode""#)
+/// ```
+///
+/// - Complexity: O(c) per lookup in the worst case, where c is the number of cases.
+/// - Important: Only letter case is ignored. Whitespace and underscores must still match.
+/// - SeeAlso: ``CaseDefaultable``
+public protocol CaseInsensitive: RawRepresentable, CaseIterable where RawValue == String {}
+
+/// Case-insensitive lookup for ``CaseInsensitive`` enums.
+public extension CaseInsensitive {
+
+	/// Creates an instance from a string, ignoring letter case.
+	///
+	/// The initializer fails when no case has a matching raw value. It uses the declared order of the cases, so the first match wins if two raw values differ only in case.
+	///
+	/// - Parameter value: The string to match against the raw values of the cases.
+	/// - Complexity: O(c) in the worst case, where c is the number of cases.
+	init?(caseInsensitive value: String) {
+		guard let match = Self.allCases.first(where: { $0.rawValue.caseInsensitiveCompare(value) == .orderedSame }) else { return nil }
+		self = match
+	}
+}
+
+/// Case-insensitive decoding for enums that are also ``CaseDefaultable``.
+public extension CaseInsensitive where Self: CaseDefaultable {
+
+	/// Creates an instance by decoding a single string, ignoring letter case and falling back to ``CaseDefaultable/defaultCase`` for unknown values.
+	///
+	/// This initializer is more specific than the one of ``CaseDefaultable``, so Swift picks it for types that adopt both protocols.
+	///
+	/// - Parameter decoder: The decoder to read the string from.
+	/// - Throws: `DecodingError` when the JSON value is not a string.
+	/// - Complexity: O(c) in the worst case, where c is the number of cases.
+	init(from decoder: Decoder) throws {
+		self = Self(caseInsensitive: try decoder.singleValueContainer().decode(String.self)) ?? Self.defaultCase
+	}
+}
+
+/// String literal support for enums that are ``CaseInsensitive``, ``CaseDefaultable`` and `ExpressibleByStringLiteral`.
+public extension CaseInsensitive where Self: CaseDefaultable & ExpressibleByStringLiteral {
+
+	/// Creates an instance from a string literal, ignoring letter case and falling back to ``CaseDefaultable/defaultCase`` for unknown strings.
+	///
+	/// This initializer never fails, so a literal such as `let theme: Theme = "dark_mode"` produces a case.
+	///
+	/// - Parameter value: The string to map to a case.
+	/// - Complexity: O(c) in the worst case, where c is the number of cases.
+	init(stringLiteral value: String) {
+		self = Self(caseInsensitive: value) ?? Self.defaultCase
 	}
 }
 

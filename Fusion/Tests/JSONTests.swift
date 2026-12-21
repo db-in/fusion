@@ -271,3 +271,45 @@ struct CaseDefaultableTests {
 		#expect(SampleCode.defaultCase == .one)
 	}
 }
+
+@Suite
+struct CaseInsensitiveTests {
+	
+	private enum SampleTheme: String, Codable, CaseDefaultable, CaseInsensitive {
+		case darkMode = "DARK_MODE"
+		case light
+		
+		static var defaultCase: Self { .light }
+	}
+	
+	private enum LiteralTheme: String, Codable, CaseDefaultable, CaseInsensitive, ExpressibleByStringLiteral {
+		case darkMode = "DARK_MODE"
+		case light
+		
+		static var defaultCase: Self { .light }
+	}
+	
+	@Test(arguments: ["DARK_MODE", "dark_mode", "Dark_Mode"])
+	func caseInsensitive_RawValueFromJSON_WithAnyCase_ShouldMatchTheCase(rawValue: String) throws {
+		let decoded = try JSONDecoder().decode(SampleTheme.self, from: Data("\"\(rawValue)\"".utf8))
+		#expect(decoded == .darkMode)
+	}
+	
+	@Test
+	func caseInsensitive_RawValueFromJSON_WithUnknownString_ShouldUseDefaultCase() throws {
+		let decoded = try JSONDecoder().decode(SampleTheme.self, from: Data(#""unknown""#.utf8))
+		#expect(decoded == .light)
+	}
+	
+	@Test
+	func caseInsensitive_FailableInit_WithUnknownString_ShouldBeNil() {
+		#expect(SampleTheme(caseInsensitive: "dark_mode") == .darkMode)
+		#expect(SampleTheme(caseInsensitive: "unknown") == nil)
+	}
+	
+	@Test
+	func caseInsensitive_StringLiteral_WithAnyCase_ShouldMatchTheCase() {
+		let theme: LiteralTheme = "dark_mode"
+		#expect(theme == .darkMode)
+	}
+}

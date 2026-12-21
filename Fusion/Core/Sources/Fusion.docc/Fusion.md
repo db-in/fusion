@@ -67,6 +67,7 @@ The `UIImage` and `String` helpers that load images, such as `UIImage.loadOrDown
 - ``Logger``
 - ``AnyCodable``
 - ``CaseDefaultable``
+- ``CaseInsensitive``
 - ``FPoint``
 - ``Callback``
 
