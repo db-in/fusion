@@ -41,6 +41,13 @@ public extension Bundle {
 		var values: [LocalizedKey : String?] = [:]
 	}
 	
+	private struct ScannedBundles {
+		var loaded: [Bundle] = []
+		var localizable: [Bundle] = []
+	}
+	
+	private static let scannedBundles = ThreadSafe<ScannedBundles>(wrappedValue: .init())
+	
 	private static let localizedLimit: Int = 8_192
 	
 	private static let cachedLanguages = ThreadSafe<[String : [Bundle]]>(wrappedValue: [:])
@@ -73,11 +80,21 @@ public extension Bundle {
 	/// - Complexity: O(*b*), where *b* is the number of loaded bundles and frameworks.
 	static var allOthers: [Bundle] { allBundles + allFrameworks }
 	
-	/// Returns the full search order used by ``localizedString(language:key:table:)``: ``hints``, then `Bundle.allBundles`, then `Bundle.allFrameworks`.
+	/// Returns ``hints``, then `Bundle.allBundles`, then `Bundle.allFrameworks`. ``localizedString(language:key:table:)`` follows this order but skips Apple system bundles that are not in ``hints``.
 	///
 	/// Each read builds a new array, so store the result if you read it in a loop.
 	/// - Complexity: O(*h* + *b*), where *h* is the number of ``hints`` and *b* is the number of loaded bundles and frameworks.
 	static var allAvailable: [Bundle] { hints + allOthers }
+	
+	internal static var localizableBundles: [Bundle] {
+		let loaded = allOthers
+		var scanned = scannedBundles.wrappedValue
+		if scanned.loaded != loaded {
+			scanned = .init(loaded: loaded, localizable: loaded.filter { !$0.bundlePath.contains("/System/Library/") })
+			scannedBundles.wrappedValue = scanned
+		}
+		return hints + scanned.localizable
+	}
 	
 	/// The language codes that the main bundle ships localizations for, such as `"en"` or `"ar"`.
 	///
@@ -148,7 +165,7 @@ public extension Bundle {
 	
 	/// Returns the localized string for a key, searching every bundle the app can see.
 	///
-	/// The search checks the language cache, then the bundles in ``hints``, then the rest of ``allAvailable``. The first bundle that has a value wins. Results, including misses, are cached by language, key, and table, up to 8,192 entries. When the cache is full it is cleared.
+	/// The search checks the language cache, then the bundles in ``hints``, then the rest of ``allAvailable``, skipping Apple system bundles that are not in ``hints``. The first bundle that has a value wins. Results, including misses, are cached by language, key, and table, up to 8,192 entries. When the cache is full it is cleared.
 	///
 	/// The cache is cleared when the locale changes, when ``hints`` or `String.localizableTable` is set, or when ``flushCachedLanguages()`` is called. A table name that contains `nocache` skips the cache.
 	///
@@ -179,7 +196,7 @@ public extension Bundle {
 	
 	private static func lookUpLocalizedString(language: String, key: String, table: String?) -> String? {
 		let value = cachedLanguages.wrappedValue[language]?.firstMap({ $0.localizedString(forKey: key, table: table) })
-		return value ?? allAvailable.firstMap({ $0.localizedString(language: language, key: key, table: table) })
+		return value ?? localizableBundles.firstMap({ $0.localizedString(language: language, key: key, table: table) })
 	}
 	
 	/// Adds a bundle to ``hints`` so that it is scanned first when resolving localized resources.

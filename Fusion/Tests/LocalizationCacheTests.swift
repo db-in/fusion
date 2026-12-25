@@ -10,13 +10,15 @@ import Testing
 
 private struct RuntimeBundle {
 	
+	let container: URL
 	let root: URL
 	let table: String
 	
 	var bundle: Bundle? { Bundle(path: root.path) }
 	
-	init(table: String = "Runtime\(UUID().uuidString.prefix(8))") {
-		self.root = FileManager.default.temporaryDirectory.appendingPathComponent("LocalizationCache-\(UUID().uuidString)")
+	init(table: String = "Runtime\(UUID().uuidString.prefix(8))", folder: String = "Bundle") {
+		self.container = FileManager.default.temporaryDirectory.appendingPathComponent("LocalizationCache-\(UUID().uuidString)")
+		self.root = container.appendingPathComponent(folder)
 		self.table = table
 	}
 	
@@ -46,7 +48,7 @@ private struct RuntimeBundle {
 	}
 	
 	func cleanUp() {
-		try? FileManager.default.removeItem(at: root)
+		try? FileManager.default.removeItem(at: container)
 	}
 }
 
@@ -143,6 +145,40 @@ extension FusionSuite {
 			
 			if let bundle = runtime.bundle { Bundle.registering(bundle, at: 0) }
 			#expect("late_key".localized(for: "en", table: runtime.table) == "Late value")
+		}
+		
+		@Test
+		func localizableBundles_ShouldSkipSystemBundlesThatAreNotHints() {
+			let hints = Bundle.hints
+			let searched = Bundle.localizableBundles.filter { !hints.contains($0) }
+			
+			#expect(Bundle.allOthers.contains { $0.bundlePath.contains("/System/Library/") })
+			#expect(!searched.contains { $0.bundlePath.contains("/System/Library/") })
+		}
+		
+		@Test
+		func localizableBundles_ShouldIncludeABundleLoadedAfterTheFirstRead() throws {
+			let runtime = RuntimeBundle()
+			defer { runtime.cleanUp() }
+			_ = Bundle.localizableBundles
+			
+			try runtime.write(["loaded_later_key": "Loaded later"], language: "en")
+			let bundle = try #require(runtime.bundle)
+			
+			#expect(Bundle.localizableBundles.contains(bundle))
+		}
+		
+		@Test
+		func localized_WithAHintInASystemLibraryPath_ShouldStillResolve() throws {
+			let runtime = RuntimeBundle(folder: "System/Library/Hint")
+			try runtime.write(["system_hint_key": "From system path"], language: "en")
+			
+			try withHint(runtime) {
+				let bundle = try #require(runtime.bundle)
+				#expect(bundle.bundlePath.contains("/System/Library/"))
+				#expect(Bundle.localizableBundles.contains(bundle))
+				#expect("system_hint_key".localized(for: "en", table: runtime.table) == "From system path")
+			}
 		}
 		
 		@Test

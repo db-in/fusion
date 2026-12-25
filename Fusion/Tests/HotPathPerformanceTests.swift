@@ -8,6 +8,35 @@ import SwiftUI
 #endif
 @testable import Fusion
 
+// MARK: - Definitions -
+
+private struct BenchmarkInstrument : Codable {
+	let id: Int
+	let symbol: String
+	let name: String
+	let description: String
+	let category: String
+	let baseCurrency: String
+	let quoteCurrency: String
+	let exchange: String
+	let price: Double
+	let minimumVolume: Double
+	let maximumVolume: Double
+	let volumeStep: Double
+	let contractSize: Double
+	let digits: Int
+	let isTradable: Bool
+	let tags: [String]
+	let updated: Date
+	
+	static func sample(_ id: Int, price: Double = 100.25) -> BenchmarkInstrument {
+		.init(id: id, symbol: "SYM\(id)", name: "Instrument \(id)", description: "Synthetic instrument used to measure file writes",
+			  category: "Forex", baseCurrency: "EUR", quoteCurrency: "USD", exchange: "MBG", price: price,
+			  minimumVolume: 0.01, maximumVolume: 100, volumeStep: 0.01, contractSize: 100_000, digits: 5,
+			  isTradable: true, tags: ["major", "spot"], updated: Date(timeIntervalSince1970: 1_700_000_000))
+	}
+}
+
 // MARK: - Type -
 
 final class HotPathPerformanceTests : PerformanceTestCase {
@@ -70,12 +99,42 @@ final class HotPathPerformanceTests : PerformanceTestCase {
 		IndexedFileStorage.removeAllKeys()
 	}
 	
+	func testFileRewriteUnchanged() {
+		let instruments = (0..<20).map { BenchmarkInstrument.sample($0) }
+		instruments.forEach { $0.writeFile(key: "rewrite.\($0.id)") }
+		measureLoop { instruments[$0 % 20].writeFile(key: "rewrite.\($0 % 20)") }
+		(0..<20).forEach { BenchmarkInstrument.removeFile(key: "rewrite.\($0)") }
+	}
+	
+	func testFileRewriteChanged() {
+		let instruments = (0..<2_000).map { BenchmarkInstrument.sample($0 % 20, price: Double(100 + $0 % 900) + 0.25) }
+		measureLoop { instruments[$0].writeFile(key: "rewrite.\($0 % 20)") }
+		(0..<20).forEach { BenchmarkInstrument.removeFile(key: "rewrite.\($0)") }
+	}
+	
+	func testFileListRewriteUnchanged() {
+		let instruments = (0..<696).map { BenchmarkInstrument.sample($0) }
+		instruments.writeFile(key: "rewrite.list")
+		measureLoop(iterations: 20) { _ in instruments.writeFile(key: "rewrite.list") }
+		[BenchmarkInstrument].removeFile(key: "rewrite.list")
+	}
+	
+	func testFileListRewriteChanged() {
+		let lists = [100.25, 200.25].map { price in (0..<696).map { BenchmarkInstrument.sample($0, price: price) } }
+		measureLoop(iterations: 20) { lists[$0 % 2].writeFile(key: "rewrite.list") }
+		[BenchmarkInstrument].removeFile(key: "rewrite.list")
+	}
+	
 	func testPreferredLocale() {
 		measureLoop { _ in _ = Locale.preferredLocale }
 	}
 	
 	func testLocalized() {
 		measureLoop { _ = "key_\($0 % 50)".localized() }
+	}
+	
+	func testLocalizedMiss() {
+		measureLoop { _ = "missing_key_\($0 % 50)".localized(table: "Missing.nocache") }
 	}
 	
 #if canImport(SwiftUI)

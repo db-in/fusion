@@ -367,6 +367,100 @@ extension FusionSuite {
 			#expect(SyncSpyStore.prefix != SpyStore.prefix)
 		}
 		
+		@Test
+		func writeFile_WithIdenticalContent_ShouldLeaveTheFileUntouched() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			
+			"value".writeFile(at: url)
+			let original = fileNumber(url)
+			"value".writeFile(at: url)
+			
+			#expect(original != nil)
+			#expect(fileNumber(url) == original)
+		}
+		
+		@Test
+		func writeFile_WithAChangedValueOfTheSameSize_ShouldRewrite() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			
+			"first".writeFile(at: url)
+			let original = fileNumber(url)
+			"other".writeFile(at: url)
+			
+			#expect(fileNumber(url) != original)
+			#expect(String.loadFile(at: url) == "other")
+		}
+		
+		@Test
+		func writeFile_AfterRemoval_ShouldWriteAgain() {
+			let key = SpyKey.unique.rawValue
+			defer { String.removeFile(key: key) }
+			
+			"value".writeFile(key: key)
+			String.removeFile(key: key)
+			"value".writeFile(key: key)
+			
+			#expect(String.loadFile(key: key) == "value")
+		}
+		
+		@Test
+		func writeFile_Secure_ShouldAlwaysWrite() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			
+			"value".writeFile(at: url)
+			let original = fileNumber(url)
+			
+			withKnownIssue("Atomic writes with complete file protection fail with EPERM on macOS", isIntermittent: true) {
+				"value".writeFile(at: url, isSecure: true)
+				#expect(fileNumber(url) != original)
+			} when: {
+				CodableExtensionsTests.isMacOS
+			}
+		}
+		
+#if os(macOS)
+		@Test
+		func writeFile_NonSecureOverAProtectedFile_ShouldRewrite() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			
+			"value".writeFile(at: url)
+			
+			withKnownIssue("Complete file protection cannot be applied while the Mac is locked", isIntermittent: true) {
+				try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+				let original = fileNumber(url)
+				"value".writeFile(at: url)
+				#expect(fileNumber(url) != original)
+			}
+		}
+#endif
+		
+		@Test
+		func writeFile_WithAnotherDictionaryKeyOrder_ShouldNotRewrite() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			let pairs = (0..<50).map { ("key\($0)", $0) }
+			var reordered = [String : Int](minimumCapacity: 500)
+			pairs.reversed().forEach { reordered[$0.0] = $0.1 }
+			
+			Dictionary(uniqueKeysWithValues: pairs).writeFile(at: url)
+			let original = fileNumber(url)
+			reordered.writeFile(at: url)
+			
+			#expect(fileNumber(url) == original)
+		}
+		
+		private func temporaryFile() -> URL {
+			FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		}
+		
+		private func fileNumber(_ url: URL) -> Int? {
+			(try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemFileNumber] as? Int
+		}
+		
 #if canImport(Combine)
 		@Test
 		func bindPublisher_AfterResubscription_ShouldStillDeliverOnMain() async {

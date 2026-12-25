@@ -65,6 +65,30 @@ const CATALOG = {
 		how: "2,000 writes across 20 keys (async persistence path).",
 		why: "Write coalescing and key tracking must not stall the caller."
 	},
+	testFileRewriteUnchanged: {
+		feature: "Identical file rewrite",
+		measures: "Encodable.writeFile(key:) with bytes already on disk",
+		how: "2,000 writes of 20 unchanged instrument-sized values, one file each.",
+		why: "API refreshes mostly return the same data; these writes must cost no disk writes."
+	},
+	testFileRewriteChanged: {
+		feature: "Changed file rewrite",
+		measures: "Encodable.writeFile(key:) with a new value of the same size",
+		how: "2,000 writes across 20 files; only one price differs, so the byte comparison runs before writing.",
+		why: "Control for the identical rewrite: the worst case cost of sorted keys plus comparison."
+	},
+	testFileListRewriteUnchanged: {
+		feature: "Identical list rewrite",
+		measures: "Encodable.writeFile(key:) of an unchanged 696-item array",
+		how: "20 writes of the same list.",
+		why: "Large list files are rewritten on every fetch."
+	},
+	testFileListRewriteChanged: {
+		feature: "Changed list rewrite",
+		measures: "Encodable.writeFile(key:) of a changed 696-item array",
+		how: "20 writes alternating two lists of the same size.",
+		why: "Control for the identical list rewrite."
+	},
 	testPreferredLocale: {
 		feature: "Preferred locale",
 		measures: "Locale.preferredLocale",
@@ -76,6 +100,12 @@ const CATALOG = {
 		measures: "String.localized()",
 		how: "2,000 lookups rotating across 50 keys.",
 		why: "Table loading and nocache behavior for UI strings."
+	},
+	testLocalizedMiss: {
+		feature: "Localization miss",
+		measures: "String.localized(table:) for a missing key in a nocache table",
+		how: "2,000 uncached misses rotating across 50 keys, each scanning every searched bundle.",
+		why: "A missing key runs on the calling thread, so the bundle scan must skip Apple system frameworks."
 	},
 	testColorHex: {
 		feature: "SwiftUI Color(hex:)",
