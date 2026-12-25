@@ -227,6 +227,42 @@ const CATALOG = {
 		how: "2,000 sends after binding 10 cancellables.",
 		why: "UI refresh fan-out cost."
 	},
+	testSendToTenOwners: {
+		feature: "DataBindable send",
+		measures: "send(forKey:value:) to 10 bind(key:to:) owners",
+		how: "Back-to-back sends on the main thread after binding 10 owners, so the queued run stays pending.",
+		why: "Writer-side cost of a burst; must stay below testSendToTenStreams."
+	},
+	testSendToTenStreams: {
+		feature: "DataBindable send",
+		measures: "send(forKey:value:) to 10 Void streams",
+		how: "Same sends as testSendToTenOwners, with 10 MainActor tasks iterating .bufferingNewest(1) streams.",
+		why: "Comparison point for bind(key:to:), which replaces this loop."
+	},
+	testSendAndDeliverToTenOwners: {
+		feature: "DataBindable delivery",
+		measures: "One send plus the action of 10 bind(key:to:) owners",
+		how: "Each send waits on the main run loop until all 10 actions ran.",
+		why: "Full cost of an update that is not merged; must stay below testSendAndDeliverToTenStreams."
+	},
+	testSendAndDeliverToTenStreams: {
+		feature: "DataBindable delivery",
+		measures: "One send plus the loop body of 10 Void streams",
+		how: "Each send waits on the main run loop until all 10 stream loops ran.",
+		why: "Comparison point for testSendAndDeliverToTenOwners."
+	},
+	testOwnerBindingLifecycle: {
+		feature: "DataBindable lifecycle",
+		measures: "bind(key:to:) plus the automatic unbind when the owner deallocates",
+		how: "2,000 short-lived owners, each bound to one key and released.",
+		why: "Main-thread cost each time a screen opens and closes."
+	},
+	testStreamSubscriptionLifecycle: {
+		feature: "DataBindable lifecycle",
+		measures: "Creating and cancelling one Void stream subscription",
+		how: "2,000 short-lived owners, each with a MainActor task that is cancelled at once; the cancelled tasks finish after the measurement.",
+		why: "Comparison point for testOwnerBindingLifecycle."
+	},
 	testEaseCalculate: {
 		feature: "Easing math",
 		measures: "Ease.calculate(_:_:_:)",

@@ -1,6 +1,6 @@
 # Bindings, Combine, and AsyncStream
 
-Every value written with `set` or `remove` is fanned out to the observers registered for that key. Fusion offers four observer styles: closure binds, selector binds, Combine publishers, and `AsyncStream`s. Closure and Combine observers receive values on the main queue after a hop with `asyncMain`. Streams receive values synchronously on the thread that performed the write. Each observer style has its own lifecycle, and the cancellable you pass in controls how long a closure bind stays alive.
+Every value written with `set` or `remove` is fanned out to the observers registered for that key. Fusion offers five observer styles: owner binds, closure binds, selector binds, Combine publishers, and `AsyncStream`s. Owner binds run once on the main queue for each burst of writes. Closure and Combine observers receive every value on the main queue after a hop with `asyncMain`. Streams receive values synchronously on the thread that performed the write. Each observer style has its own lifecycle, and the owner or cancellable you pass in controls how long a bind stays alive.
 
 ## Delivery
 
@@ -10,17 +10,46 @@ set(value, forKey:) on any thread
         v
 send(forKey:value:)     synchronous fan-out, on the writer's thread
         |
+        +-- owner bind ---------> one pending run { action(owner) }      main queue
         +-- closure bind -------> asyncMain { callback(value) }          main queue
         +-- selector bind ------> asyncMain { target.perform(method) }   main queue
         +-- Combine publisher --> asyncMain { subject.send(value) }      main queue
         +-- AsyncStream --------> continuation.yield(value)              writer thread
 ```
 
-The registry is keyed by namespace and key. Each observer is stored with a weak reference to its owner (`cancellable` or `target`). Writes that happen while the owner is gone are dropped and the entry is pruned.
+The registry is keyed by namespace and key. Each observer is stored with a weak reference to its owner (`owner`, `cancellable` or `target`), which can be an instance of any class. The entry is removed when the owner deallocates.
+
+## Owner binds
+
+`bind(key:to:_:)` is the shortest way to keep a view model up to date. The owner is held weakly and passed to the action, so there is no `[weak self]`, no stored task and no cleanup:
+
+```swift
+@MainActor
+@Observable
+final class ScoreModel {
+    private(set) var score: Int?
+
+    init() {
+        Scoreboard.bind(key: .score, to: self) { $0.refresh() }
+    }
+
+    private func refresh() {
+        score = Scoreboard.value(forKey: .score)
+    }
+}
+```
+
+- The action receives the owner, not the value. Read the latest value from the storage.
+- Writes that arrive before the action runs are merged into one run. A write during the action schedules another run.
+- Several keys can share one action: `bind(key: .score, .level, to: self) { $0.refresh() }`. Writes to any of them are merged into the same run.
+- Binding the same key to the same owner again replaces the earlier owner bind. Closure binds on that object are kept.
+- A queued run does nothing after a rebind, an `unbind(key:cancellable:)` of its keys, or the owner's deallocation.
+
+Use a closure bind or a stream when every single value matters.
 
 ## Closure binds
 
-`bind(key:cancellable:callback:)` takes a callback of type `(T?) -> Void`. The type must match the value type you write. If it does not, the cast in the delivery path fails and the callback never runs. Pass `self` as the cancellable and capture `self` weakly.
+`bind(key:cancellable:callback:)` takes a callback of type `(T?) -> Void`. The type must match the value type you write. If it does not, the cast in the delivery path fails and the callback never runs. Pass `self` as the cancellable and capture `self` weakly. The cancellable can be an instance of any class.
 
 `bindOnce(key:_:)` delivers the next value and removes the observer.
 
@@ -103,6 +132,7 @@ let next: Int? = await Scoreboard.waitForValue(key: .score)
 
 - `bind`, `bindOnce`, `unbind`, and `stream` register or remove one entry in the registry: O(1) per call, plus the cost of the registry lock.
 - `send` is O(n), where n is the number of observers bound to the key. The baseline benchmark for fan-out to ten subscribers measures 3,256 ns on macOS and 3,408 ns on iOS.
+- An owner bind adds at most one main-queue hop per burst. While its run is pending, a write only checks a flag and allocates nothing for it.
 - Each closure or Combine observer adds one main-queue hop per value. Hop cost is not measured in the baseline, so treat it as a scheduling cost, not as a per-frame budget item.
 - A stream observer costs one `yield` per value on the writer's thread, and the buffer grows without limit under `.unbounded` if the consumer is slow.
 
@@ -122,6 +152,7 @@ let next: Int? = await Scoreboard.waitForValue(key: .score)
 - <doc:NetworkToStorage>
 - <doc:TextAnimations>
 - ``DataBindable``
+- `DataBindable.bind(key:to:_:)`
 - `DataBindable.bind(key:cancellable:callback:)`
 - `DataBindable.bindOnce(key:_:)`
 - `DataBindable.stream(key:bufferingPolicy:)`

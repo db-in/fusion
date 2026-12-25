@@ -178,9 +178,13 @@ struct IndexedFileStorage : DataManageable {
 	typealias Key = IndexedKey
 }
 
+private final class BenchmarkOwner {
+	var signals = 0
+}
+
 // MARK: - Type -
 
-class StoragePerformanceTests: XCTestCase {
+class StoragePerformanceTests: PerformanceTestCase {
 
 // MARK: - Properties
 
@@ -214,10 +218,19 @@ class StoragePerformanceTests: XCTestCase {
 		seconds / Double(operations) * 1_000_000_000
 	}
 
-	private func drainMainQueue() {
-		let drained = expectation(description: "drained")
-		DispatchQueue.main.async { drained.fulfill() }
-		wait(for: [drained], timeout: 60)
+	private func streamSubscriber(_ owner: BenchmarkOwner) -> Task<Void, Never> {
+		let stream: AsyncStream<Void> = TestStorage.stream(key: .bindKey, bufferingPolicy: .bufferingNewest(1))
+		return Task { @MainActor [weak owner] in
+			for await _ in stream { owner?.signals += 1 }
+		}
+	}
+
+	private func sendAndWait(_ value: Int, for owners: [BenchmarkOwner]) {
+		let expected = owners[0].signals + 1
+		TestStorage.send(forKey: .bindKey, value: value)
+		while owners.contains(where: { $0.signals < expected }) {
+			RunLoop.main.run(mode: .default, before: .distantFuture)
+		}
 	}
 
 	private func benchmarkBindScaling(subscribers: Int, deliveries: Int) {
@@ -347,6 +360,55 @@ class StoragePerformanceTests: XCTestCase {
 		print("subscribers      bind (ns)    unbind (ns)      send (ns)   send per sub (ns)")
 
 		[1, 10, 100, 1_000].forEach { benchmarkBindScaling(subscribers: $0, deliveries: 10_000) }
+	}
+
+	func testSendToTenOwners() {
+		let owners = (0..<10).map { _ in BenchmarkOwner() }
+		owners.forEach { TestStorage.bind(key: .bindKey, to: $0) { $0.signals += 1 } }
+		measureLoop { TestStorage.send(forKey: .bindKey, value: $0) }
+		owners.forEach { TestStorage.unbind(key: .bindKey, cancellable: $0) }
+		drainMainQueue()
+	}
+
+	func testSendAndDeliverToTenOwners() {
+		let owners = (0..<10).map { _ in BenchmarkOwner() }
+		owners.forEach { TestStorage.bind(key: .bindKey, to: $0) { $0.signals += 1 } }
+		measureLoop { sendAndWait($0, for: owners) }
+		owners.forEach { TestStorage.unbind(key: .bindKey, cancellable: $0) }
+	}
+
+	func testSendToTenStreams() {
+		let owners = (0..<10).map { _ in BenchmarkOwner() }
+		let tasks = owners.map { streamSubscriber($0) }
+		drainMainQueue()
+		measureLoop { TestStorage.send(forKey: .bindKey, value: $0) }
+		tasks.forEach { $0.cancel() }
+		drainMainQueue()
+	}
+
+	func testSendAndDeliverToTenStreams() {
+		let owners = (0..<10).map { _ in BenchmarkOwner() }
+		let tasks = owners.map { streamSubscriber($0) }
+		drainMainQueue()
+		measureLoop { sendAndWait($0, for: owners) }
+		tasks.forEach { $0.cancel() }
+		drainMainQueue()
+	}
+
+	func testOwnerBindingLifecycle() {
+		measureLoop { _ in
+			let owner = BenchmarkOwner()
+			TestStorage.bind(key: .bindKey, to: owner) { $0.signals += 1 }
+		}
+		drainMainQueue()
+	}
+
+	func testStreamSubscriptionLifecycle() {
+		measureLoop { _ in
+			let owner = BenchmarkOwner()
+			streamSubscriber(owner).cancel()
+		}
+		drainMainQueue()
 	}
 
 	private func benchmarkKeyIndex<S : DataManageable>(_ name: String, _ type: S.Type, newKeys: Int, updates: Int) where S.Key == IndexedKey {

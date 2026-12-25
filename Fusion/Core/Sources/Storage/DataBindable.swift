@@ -10,32 +10,68 @@ private struct Keys {
 	static var deinitCallbackKey: UInt8 = 0
 }
 
-private struct Wrapper {
+struct Observers {
+	
+	var targets: [ObjectIdentifier : TargetWrapper] = [:]
+	var owners: [ObjectIdentifier : OwnerBinding] = [:]
+	
+	mutating func remove(_ identifier: ObjectIdentifier) -> (TargetWrapper?, OwnerBinding?) {
+		(targets.removeValue(forKey: identifier), owners.removeValue(forKey: identifier))
+	}
+}
+
+struct Wrapper {
 
 	@ThreadSafe
-	static var all: [String : [ObjectIdentifier : TargetWrapper]] = [:]
+	static var all: [String : Observers] = [:]
 	
 	static let prefixes = ThreadSafe<[ObjectIdentifier : String]>(wrappedValue: [:])
 
 	@discardableResult
-	static func mutate<Result>(_ transform: (inout [String : [ObjectIdentifier : TargetWrapper]]) -> Result) -> Result {
+	static func mutate<Result>(_ transform: (inout [String : Observers]) -> Result) -> Result {
 		_all.mutate(transform)
 	}
 	
 	static func attach(nameKey: String, identifier: ObjectIdentifier, object: AnyObject, callback: Any) {
 		mutate { all in
-			if let target = all[nameKey]?[identifier] {
+			if let target = all[nameKey]?.targets[identifier] {
 				target.binds.append(callback)
 			} else {
-				all[nameKey, default: [:]][identifier] = TargetWrapper(object, callback: callback)
+				all[nameKey, default: .init()].targets[identifier] = TargetWrapper(object, callback: callback)
 			}
 		}
 	}
 	
-	static func deliver<T>(nameKey: String, value: T?) {
-		let snapshot = mutate { all in
-			(all[nameKey] ?? [:]).map { (identifier: $0.key, target: $0.value, binds: $0.value.binds) }
+	static func replace(nameKeys: [String], identifier: ObjectIdentifier, binding: OwnerBinding) {
+		let replaced = mutate { all in
+			nameKeys.map { all[$0, default: .init()].owners.updateValue(binding, forKey: identifier) }
 		}
+		withExtendedLifetime(replaced) { }
+	}
+	
+	static func detach(nameKeys: Set<String>, identifier: ObjectIdentifier) {
+		let removed = mutate { all in nameKeys.map { all[$0]?.remove(identifier) } }
+		withExtendedLifetime(removed) { }
+	}
+	
+	static func detach(nameKey: String, identifier: ObjectIdentifier) {
+		let removed = mutate { $0[nameKey]?.remove(identifier) }
+		withExtendedLifetime(removed) { }
+	}
+	
+	private static func scheduleOwners(nameKey: String) -> [(identifier: ObjectIdentifier, target: TargetWrapper, binds: [Any?])] {
+		var runs: [OwnerBinding.Run] = []
+		let snapshot = mutate { all -> [(identifier: ObjectIdentifier, target: TargetWrapper, binds: [Any?])] in
+			guard let observers = all[nameKey] else { return [] }
+			if !observers.owners.isEmpty { runs = observers.owners.values.compactMap { $0.takeRun() } }
+			return observers.targets.map { (identifier: $0.key, target: $0.value, binds: $0.value.binds) }
+		}
+		runs.forEach { DispatchQueue.main.async(execute: $0) }
+		return snapshot
+	}
+	
+	static func deliver<T>(nameKey: String, value: T?) {
+		let snapshot = scheduleOwners(nameKey: nameKey)
 		guard !snapshot.isEmpty else { return }
 		var expired: [(ObjectIdentifier, TargetWrapper)] = []
 		
@@ -50,35 +86,60 @@ private struct Wrapper {
 		guard !expired.isEmpty else { return }
 		mutate { all in
 			expired.forEach { identifier, target in
-				if all[nameKey]?[identifier] === target { all[nameKey]?[identifier] = nil }
+				if all[nameKey]?.targets[identifier] === target { all[nameKey]?.targets[identifier] = nil }
 			}
 		}
 	}
 }
 
-private class DeinitCallback: NSObject {
-	var callbacks: [() -> Void] = []
-	deinit { callbacks.forEach { $0() } }
-}
-
-private extension NSObject {
+final class DeinitCallback {
 	
-	private var deinitCallback: DeinitCallback {
-		if let callback = objc_getAssociatedObject(self, &Keys.deinitCallbackKey) as? DeinitCallback {
+	var nameKeys: Set<String> = []
+	private let identifier: ObjectIdentifier
+	
+	private init(_ identifier: ObjectIdentifier) {
+		self.identifier = identifier
+	}
+	
+	deinit { Wrapper.detach(nameKeys: nameKeys, identifier: identifier) }
+	
+	static func attached(to object: AnyObject) -> DeinitCallback {
+		if let callback = objc_getAssociatedObject(object, &Keys.deinitCallbackKey) as? DeinitCallback {
 			return callback
 		} else {
-			let callback = DeinitCallback()
-			objc_setAssociatedObject(self, &Keys.deinitCallbackKey, callback, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+			let callback = DeinitCallback(ObjectIdentifier(object))
+			objc_setAssociatedObject(object, &Keys.deinitCallbackKey, callback, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
 			return callback
 		}
 	}
+}
+
+final class OwnerBinding {
 	
-	func onDeinit(_ callback: @escaping () -> Void) {
-		deinitCallback.callbacks.append(callback)
+	typealias Run = @Sendable @convention(block) () -> Void
+	
+	private let isPending = ThreadSafe(wrappedValue: false)
+	private let action: @MainActor () -> Void
+	private lazy var run: Run = { [weak self] in self?.perform() }
+	
+	init(_ action: @escaping @MainActor () -> Void) {
+		self.action = action
+	}
+	
+	func takeRun() -> Run? {
+		isPending.mutate { pending in
+			defer { pending = true }
+			return !pending
+		} ? run : nil
+	}
+	
+	private func perform() {
+		isPending.mutate { $0 = false }
+		MainActor.assumeIsolated(action)
 	}
 }
 
-private class TargetWrapper {	
+final class TargetWrapper {	
 	weak var object: AnyObject?
 	var binds: [Any?] = []
 
@@ -120,8 +181,8 @@ public typealias Input<T> = (T?) -> Void
 /// A protocol that lets other objects observe the keys of a type and react to every update, with bindings that end
 /// automatically.
 ///
-/// Observers register a closure, a target method, a Combine publisher or an `AsyncStream` for one key. A binding lasts
-/// as long as the cancellable object that owns it. When that object deallocates, its bindings are removed, so the
+/// Observers register an owner with an action, a closure, a target method, a Combine publisher or an `AsyncStream`. A
+/// binding lasts as long as the object that owns it, which can be an instance of any class. When that object deallocates, its bindings are removed, so the
 /// observer does not keep itself alive. Choose `DataBindable` when several views or view models must react to the same
 /// key. It only delivers updates: the value itself is read through ``DataManageable``. ``DataManageable`` inherits from
 /// this protocol, so every storage type is observable.
@@ -130,8 +191,9 @@ public typealias Input<T> = (T?) -> Void
 /// set(_:forKey:) / remove(keys:)
 ///        |
 ///        v
-/// send(forKey:value:) --> targets for "Type.key" (targets are weak)
+/// send(forKey:value:) --> observers of "Type.key" (owners and targets are weak)
 ///        |
+///        +-- bind(key:to:) action -----> main queue -> action(owner), once per burst
 ///        +-- Input<T> closure ---------> main queue -> closure(value)
 ///        +-- () -> Void closure -------> main queue -> closure()
 ///        +-- target and selector ------> main queue -> perform(selector)
@@ -155,15 +217,22 @@ public typealias Input<T> = (T?) -> Void
 ///     static var theme: String?
 /// }
 ///
-/// final class ThemeObserver {
+/// @MainActor
+/// final class ThemeModel {
 ///
-///     private let cancellable = NSObject()
+///     private(set) var theme = Preferences.theme
 ///
 ///     init() {
-///         Preferences.bind(key: .theme, cancellable: cancellable) { (theme: String?) in
-///             print(theme ?? "default")
-///         }
+///         Preferences.bind(key: .theme, to: self) { $0.theme = Preferences.theme }
 ///     }
+/// }
+/// ```
+///
+/// Use `bind(key:cancellable:callback:)` when every single value matters, because it delivers each update with its value:
+///
+/// ```swift
+/// Preferences.bind(key: .theme, cancellable: self) { (theme: String?) in
+///     print(theme ?? "default")
 /// }
 /// ```
 ///
@@ -175,10 +244,14 @@ public typealias Input<T> = (T?) -> Void
 ///    the cancellable, and the table is keyed by the cancellable's object identifier.
 /// 3. ``send(forKey:value:)`` copies the live targets of the name under the lock, releases the lock, and then runs each
 ///    target's callbacks. Targets whose cancellable has deallocated are removed.
-/// 4. When a cancellable deallocates, a deinit hook attached to it through an associated object removes its bindings.
-/// 5. A Combine publisher is shared per key and output type. Its first subscriber registers one binding, and its last
+/// 4. `bind(key:to:_:)` stores one binding object for all its keys. A send marks it as pending and queues one main-queue
+///    block. More sends do nothing until that block starts, clears the mark and runs the action. The sending thread never
+///    touches the owner, so it can never be the one that releases it.
+/// 5. When an owner or cancellable deallocates, a deinit hook attached to it through an associated object removes its
+///    bindings. The hook stores the set of bound names, so binding a key again does not make it grow.
+/// 6. A Combine publisher is shared per key and output type. Its first subscriber registers one binding, and its last
 ///    cancelled subscriber removes it.
-/// 6. `bindOnce(key:_:)` registers a temporary holder object. Its callback removes the holder after the first call.
+/// 7. `bindOnce(key:_:)` registers a temporary holder object. Its callback removes the holder after the first call.
 ///
 /// ## Thread safety
 ///
@@ -193,7 +266,8 @@ public typealias Input<T> = (T?) -> Void
 /// - ``send(forKey:value:)`` to 10 subscribers (`testSendToTenSubscribers`, 2,000 sends): 3.3 µs / 3.4 µs per send.
 ///
 /// Each send copies the target list and queues one main-queue block for each typed or void closure, so its cost grows
-/// with the number of subscribers.
+/// with the number of subscribers. A `bind(key:to:_:)` binding queues at most one block until its action runs, so the
+/// other sends of a burst only check a flag (`testSendToTenOwners`).
 ///
 /// - Complexity: O(1) per registration and per ``unbind(key:cancellable:)``. ``send(forKey:value:)`` is O(*n*), where n
 ///   is the number of cancellables bound to the key.
@@ -236,9 +310,9 @@ public extension DataBindable {
 	/// - Complexity: O(1).
 	/// - Parameters:
 	///   - key: The key to observe.
-	///   - cancellable: The object that owns the binding. Its deallocation removes the binding.
+	///   - cancellable: The object that owns the binding, of any class. Its deallocation removes the binding.
 	///   - callback: The closure that receives the new value.
-	static func bind<T>(key: Key, cancellable: NSObject, callback: @escaping Input<T>) {
+	static func bind<T>(key: Key, cancellable: AnyObject, callback: @escaping Input<T>) {
 		register(key: key, cancellable: cancellable, callback: callback)
 	}
 	
@@ -250,21 +324,51 @@ public extension DataBindable {
 	/// - Complexity: O(1).
 	/// - Parameters:
 	///   - key: The key to observe.
-	///   - cancellable: The object that owns the binding. Its deallocation removes the binding.
+	///   - cancellable: The object that owns the binding, of any class. Its deallocation removes the binding.
 	///   - callback: The closure that runs on every update or removal of the key.
-	static func bind(key: Key, cancellable: NSObject, callback: @escaping (() -> Void)) {
+	static func bind(key: Key, cancellable: AnyObject, callback: @escaping (() -> Void)) {
 		register(key: key, cancellable: cancellable, callback: callback)
 	}
 	
-	private static func register(key: Key, cancellable: NSObject, callback: Any) {
+	private static func register(key: Key, cancellable: AnyObject, callback: Any) {
 		let nameKey = namespace(key)
-		let identifier = ObjectIdentifier(cancellable)
 		
-		Wrapper.attach(nameKey: nameKey, identifier: identifier, object: cancellable, callback: callback)
-
-		cancellable.onDeinit {
-			Wrapper.mutate { $0[nameKey]?[identifier] = nil }
+		Wrapper.attach(nameKey: nameKey, identifier: ObjectIdentifier(cancellable), object: cancellable, callback: callback)
+		DeinitCallback.attached(to: cancellable).nameKeys.insert(nameKey)
+	}
+	
+	/// Binds an owner to one or more keys and runs an action with that owner after they are updated or removed.
+	///
+	/// The owner is held weakly and passed to the action, so the closure does not need to capture it. The binding ends when
+	/// the owner deallocates or when ``unbind(key:cancellable:)`` is called with the owner. Binding a key again to the same
+	/// owner replaces the earlier binding made with this method, and keeps the callbacks registered with
+	/// `bind(key:cancellable:callback:)`.
+	///
+	/// The action runs on the main queue, asynchronously. Updates sent before it runs are merged into one run, also across
+	/// the keys of the same call, so read the latest values from the storage inside the action. An update sent during the
+	/// action schedules another run. A run that is already queued does nothing once every key of the call was unbound or
+	/// bound again, or once the owner deallocated.
+	///
+	/// ```swift
+	/// Preferences.bind(key: .theme, .accent, to: self) { $0.reloadAppearance() }
+	/// ```
+	///
+	/// - Complexity: O(*k*), where k is the number of keys.
+	/// - Parameters:
+	///   - keys: The keys to observe. They share one action and one pending run.
+	///   - owner: The object that owns the binding, of any class. It is referenced weakly.
+	///   - action: The closure that receives the owner after one or more updates or removals.
+	/// - Important: Do not capture the owner strongly in the action. Use the owner that the action receives.
+	/// - Important: Bind the same owner from one thread at a time.
+	static func bind<Owner: AnyObject>(key keys: Key..., to owner: Owner, _ action: @escaping @MainActor (Owner) -> Void) {
+		let nameKeys = keys.map { namespace($0) }
+		let binding = OwnerBinding { [weak owner] in
+			guard let owner else { return }
+			action(owner)
 		}
+		
+		Wrapper.replace(nameKeys: nameKeys, identifier: ObjectIdentifier(owner), binding: binding)
+		DeinitCallback.attached(to: owner).nameKeys.formUnion(nameKeys)
 	}
 	
 	/// Binds a method of a target object to every update of a key.
@@ -282,19 +386,17 @@ public extension DataBindable {
 		}
 	}
 	
-	/// Removes every binding that a cancellable registered for a key.
+	/// Removes every binding that a cancellable, target or owner registered for a key.
 	///
-	/// Use it to stop observing before the cancellable deallocates. Calling it for a binding that does not exist does nothing.
+	/// Use it to stop observing before the object deallocates. Calling it for a binding that does not exist does nothing.
+	/// When the object was bound to several keys in one call, the other keys stay bound.
 	///
 	/// - Complexity: O(1) on average.
 	/// - Parameters:
 	///   - key: The key whose bindings are removed.
-	///   - cancellable: The cancellable that was passed to an earlier `bind` call.
-	static func unbind(key: Key, cancellable: NSObject) {
-		let nameKey = namespace(key)
-		let identifier = ObjectIdentifier(cancellable)
-		
-		Wrapper.mutate { $0[nameKey]?[identifier] = nil }
+	///   - cancellable: The object of any class that was passed to an earlier `bind` call as its cancellable, target or owner.
+	static func unbind(key: Key, cancellable: AnyObject) {
+		Wrapper.detach(nameKey: namespace(key), identifier: ObjectIdentifier(cancellable))
 	}
 	
 	/// Binds a closure that runs on the next update of a key, receives its value, and then removes itself.
@@ -381,7 +483,7 @@ private final class SharedPublisher<Output> {
 				subscribers.mutate {
 					$0 -= 1
 					guard $0 == 0 else { return }
-					Wrapper.mutate { $0[nameKey]?[identifier] = nil }
+					Wrapper.detach(nameKey: nameKey, identifier: identifier)
 				}
 			})
 			.eraseToAnyPublisher()

@@ -9,7 +9,8 @@ A dense reference for AI coding agents that write app code with Fusion. Pick the
 | Persist a model across launches | ``DataManageable`` with `typealias Storage = FileManager` | <doc:ChoosingStorage> |
 | Hot transient state, not persisted | ``DataManageable`` with `typealias Storage = StateStorage` | <doc:ChoosingStorage> |
 | Store a secret (token, password) | ``DataManageable`` with `typealias Storage = Keychain` | <doc:ChoosingStorage> |
-| Bind a value to a UI update | `bind(key:cancellable:callback:)` | <doc:BindingsCombineAsync> |
+| Refresh a view model when keys change | `bind(key:to:_:)` | <doc:BindingsCombineAsync> |
+| Receive every value of a key in a closure | `bind(key:cancellable:callback:)` | <doc:BindingsCombineAsync> |
 | Consume updates with async/await | `stream(key:)` in a `for await` loop | <doc:BindingsCombineAsync> |
 | Throttle a frequent write | Override `throttleInterval(forKey:)` | <doc:ThrottlingAndPersistence> |
 | Share data with a widget or extension | `Bundle.appGroup`, then `FileManager` or `UserDefaults`, then `flushPendingWrites()` before the reload | <doc:SharingWithExtensions> |
@@ -27,7 +28,7 @@ A dense reference for AI coding agents that write app code with Fusion. Pick the
 - Do not store secrets in `UserDefaults` or with `FileManager`. The `FileManager` path writes without complete file protection, and `UserDefaults` is a plist in the app group. Use `Keychain`.
 - Do not create `Keychain()` yourself. The class has no public initializer. Use `typealias Storage = Keychain` or `Keychain.shared`.
 - Do not use `Tween`, `textAnimated`, or `UserFlow` on macOS or watchOS. They require UIKit and are not available there.
-- Do not capture `self` strongly in a bind closure. The closure is retained by the global bind registry, so a strong capture keeps the object alive. Use `[weak self]`.
+- Do not capture `self` strongly in a bind closure. The closure is retained by the global bind registry, so a strong capture keeps the object alive. Use `[weak self]`, or `bind(key:to:_:)`, which passes the owner to the action.
 - Do not update UI in a `RESTBuilder` completion. It runs on a background queue. Use `map` or `asyncResponse` so the UI update hops to main.
 - Do not store values that are not property-list types in `UserDefaults`. Use `FileManager` for `Codable` models.
 - Do not throttle a value that must survive a crash. Pending writes are lost if the process dies.
@@ -87,6 +88,20 @@ enum Secrets: DataManageable {
 
 Secrets.set("token-value", forKey: .accessToken)
 let token: String? = Secrets.value(forKey: .accessToken)
+```
+
+### Keep a view model up to date
+
+```swift
+@MainActor
+@Observable
+final class ProfileModel {
+    private(set) var profile = ProfileStore.value(forKey: .current) as Profile?
+
+    init() {
+        ProfileStore.bind(key: .current, to: self) { $0.profile = ProfileStore.value(forKey: .current) }
+    }
+}
 ```
 
 ### Bind to a value

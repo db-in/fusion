@@ -8409,6 +8409,30 @@ const CATALOG = {
 		how: "2,000 writes across 20 keys (async persistence path).",
 		why: "Write coalescing and key tracking must not stall the caller."
 	},
+	testFileRewriteUnchanged: {
+		feature: "Identical file rewrite",
+		measures: "Encodable.writeFile(key:) with bytes already on disk",
+		how: "2,000 writes of 20 unchanged instrument-sized values, one file each.",
+		why: "API refreshes mostly return the same data; these writes must cost no disk writes."
+	},
+	testFileRewriteChanged: {
+		feature: "Changed file rewrite",
+		measures: "Encodable.writeFile(key:) with a new value of the same size",
+		how: "2,000 writes across 20 files; only one price differs, so the byte comparison runs before writing.",
+		why: "Control for the identical rewrite: the worst case cost of sorted keys plus comparison."
+	},
+	testFileListRewriteUnchanged: {
+		feature: "Identical list rewrite",
+		measures: "Encodable.writeFile(key:) of an unchanged 696-item array",
+		how: "20 writes of the same list.",
+		why: "Large list files are rewritten on every fetch."
+	},
+	testFileListRewriteChanged: {
+		feature: "Changed list rewrite",
+		measures: "Encodable.writeFile(key:) of a changed 696-item array",
+		how: "20 writes alternating two lists of the same size.",
+		why: "Control for the identical list rewrite."
+	},
 	testPreferredLocale: {
 		feature: "Preferred locale",
 		measures: "Locale.preferredLocale",
@@ -8420,6 +8444,12 @@ const CATALOG = {
 		measures: "String.localized()",
 		how: "2,000 lookups rotating across 50 keys.",
 		why: "Table loading and nocache behavior for UI strings."
+	},
+	testLocalizedMiss: {
+		feature: "Localization miss",
+		measures: "String.localized(table:) for a missing key in a nocache table",
+		how: "2,000 uncached misses rotating across 50 keys, each scanning every searched bundle.",
+		why: "A missing key runs on the calling thread, so the bundle scan must skip Apple system frameworks."
 	},
 	testColorHex: {
 		feature: "SwiftUI Color(hex:)",
@@ -8540,6 +8570,42 @@ const CATALOG = {
 		measures: "send(forKey:value:) to 10 subscribers",
 		how: "2,000 sends after binding 10 cancellables.",
 		why: "UI refresh fan-out cost."
+	},
+	testSendToTenOwners: {
+		feature: "DataBindable send",
+		measures: "send(forKey:value:) to 10 bind(key:to:) owners",
+		how: "Back-to-back sends on the main thread after binding 10 owners, so the queued run stays pending.",
+		why: "Writer-side cost of a burst; must stay below testSendToTenStreams."
+	},
+	testSendToTenStreams: {
+		feature: "DataBindable send",
+		measures: "send(forKey:value:) to 10 Void streams",
+		how: "Same sends as testSendToTenOwners, with 10 MainActor tasks iterating .bufferingNewest(1) streams.",
+		why: "Comparison point for bind(key:to:), which replaces this loop."
+	},
+	testSendAndDeliverToTenOwners: {
+		feature: "DataBindable delivery",
+		measures: "One send plus the action of 10 bind(key:to:) owners",
+		how: "Each send waits on the main run loop until all 10 actions ran.",
+		why: "Full cost of an update that is not merged; must stay below testSendAndDeliverToTenStreams."
+	},
+	testSendAndDeliverToTenStreams: {
+		feature: "DataBindable delivery",
+		measures: "One send plus the loop body of 10 Void streams",
+		how: "Each send waits on the main run loop until all 10 stream loops ran.",
+		why: "Comparison point for testSendAndDeliverToTenOwners."
+	},
+	testOwnerBindingLifecycle: {
+		feature: "DataBindable lifecycle",
+		measures: "bind(key:to:) plus the automatic unbind when the owner deallocates",
+		how: "2,000 short-lived owners, each bound to one key and released.",
+		why: "Main-thread cost each time a screen opens and closes."
+	},
+	testStreamSubscriptionLifecycle: {
+		feature: "DataBindable lifecycle",
+		measures: "Creating and cancelling one Void stream subscription",
+		how: "2,000 short-lived owners, each with a MainActor task that is cancelled at once; the cancelled tasks finish after the measurement.",
+		why: "Comparison point for testOwnerBindingLifecycle."
 	},
 	testEaseCalculate: {
 		feature: "Easing math",
