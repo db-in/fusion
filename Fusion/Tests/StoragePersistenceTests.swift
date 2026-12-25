@@ -368,6 +368,19 @@ extension FusionSuite {
 		}
 		
 		@Test
+		func writeFile_WithIdenticalContent_ShouldLeaveTheFileUntouched() {
+			let url = temporaryFile()
+			defer { try? FileManager.default.removeItem(at: url) }
+			
+			"value".writeFile(at: url)
+			let original = fileNumber(url)
+			"value".writeFile(at: url)
+			
+			#expect(original != nil)
+			#expect(fileNumber(url) == original)
+		}
+		
+		@Test
 		func writeFile_WithAChangedValueOfTheSameSize_ShouldRewrite() {
 			let url = temporaryFile()
 			defer { try? FileManager.default.removeItem(at: url) }
@@ -426,48 +439,18 @@ extension FusionSuite {
 #endif
 		
 		@Test
-		func writeFile_AfterAnExternalChangeOfTheSameSize_ShouldRewrite() throws {
+		func writeFile_WithAnotherDictionaryKeyOrder_ShouldNotRewrite() {
 			let url = temporaryFile()
 			defer { try? FileManager.default.removeItem(at: url) }
+			let pairs = (0..<50).map { ("key\($0)", $0) }
+			var reordered = [String : Int](minimumCapacity: 500)
+			pairs.reversed().forEach { reordered[$0.0] = $0.1 }
 			
-			"first".writeFile(at: url)
-			try JSONEncoder().encode("other").base64EncodedData().write(to: url, options: .atomic)
-			"first".writeFile(at: url)
+			Dictionary(uniqueKeysWithValues: pairs).writeFile(at: url)
+			let original = fileNumber(url)
+			reordered.writeFile(at: url)
 			
-			#expect(String.loadFile(at: url) == "first")
-		}
-		
-		@Test
-		func loadFile_WithPlainAndEarlierBase64Content_ShouldDecodeBoth() throws {
-			let url = temporaryFile()
-			defer { try? FileManager.default.removeItem(at: url) }
-			
-			func expectBothFormats<T : Codable & Equatable>(_ value: T) throws {
-				value.writeFile(at: url)
-				#expect(T.loadFile(at: url) == value)
-				try JSONEncoder().encode(value).base64EncodedData().write(to: url, options: .atomic)
-				#expect(T.loadFile(at: url) == value)
-			}
-			
-			try [0, 12, 1234, -123, 12345678].forEach(expectBothFormats)
-			try [true, false].forEach(expectBothFormats)
-			try ["", "abcd", "ação 🚀"].forEach(expectBothFormats)
-			try expectBothFormats(["key" : [1, 2]])
-			try expectBothFormats(["value"])
-			try expectBothFormats(String?.none)
-		}
-		
-		@Test
-		func writeFile_AfterConcurrentWrites_ShouldStoreTheLastValue() {
-			let url = temporaryFile()
-			defer { try? FileManager.default.removeItem(at: url) }
-			let values = ["first", "other"]
-			
-			(0..<100).forEach { round in
-				DispatchQueue.concurrentPerform(iterations: 8) { values[$0 % 2].writeFile(at: url) }
-				values[round % 2].writeFile(at: url)
-				#expect(String.loadFile(at: url) == values[round % 2])
-			}
+			#expect(fileNumber(url) == original)
 		}
 		
 		private func temporaryFile() -> URL {

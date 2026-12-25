@@ -45,7 +45,7 @@ enum DataStorageableKeyTracking {
 ///    after the storage type, so it is available on a cold launch.
 /// 2. A change updates the index in memory at once. The index save is queued on a background serial queue, and changes
 ///    made while that save is queued are included in it.
-/// 3. Encoding depends on the backend. `FileManager` and ``Keychain`` write JSON.
+/// 3. Encoding depends on the backend. `FileManager` and ``Keychain`` write JSON, and `FileManager` base64-encodes it.
 ///    `UserDefaults` stores the value as given. ``StateStorage`` stores the Swift value without encoding.
 ///
 /// ## Thread safety
