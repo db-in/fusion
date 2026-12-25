@@ -350,7 +350,7 @@ public extension JSONEncoder {
 	
 	/// A shared encoder that uses the ISO 8601 style date strategy.
 	///
-	/// The `Encodable.data` helper uses this instance. Swift creates it once, the first time it is read, and that creation is thread-safe.
+	/// The `Encodable.data` and `Encodable.writeFile(key:isSecure:)` helpers use this instance. Swift creates it once, the first time it is read, and that creation is thread-safe.
 	///
 	/// - Important: The instance is shared across the whole process. Do not change its properties at runtime. Create your own `JSONEncoder` when you need different settings.
 	/// - Complexity: O(1) per access.
@@ -361,27 +361,17 @@ public extension JSONEncoder {
 	}()
 }
 
-private extension JSONEncoder {
-	
-	static let fileWriter: JSONEncoder = {
-		let encoder = JSONEncoder()
-		encoder.dateEncodingStrategy = .standardDates
-		encoder.outputFormatting = .sortedKeys
-		return encoder
-	}()
-}
-
 private extension Data {
 	
-	func isAlreadyStored(at url: URL) -> Bool {
-		var fileURL = url
-		fileURL.removeAllCachedResourceValues()
-		guard
-			let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .fileProtectionKey]),
-			values.fileSize == count,
-			values.fileProtection ?? .completeUntilFirstUserAuthentication == .completeUntilFirstUserAuthentication
-		else { return false }
-		return (try? Data(contentsOf: fileURL)) == self
+	var decodedFileContent: Data {
+		guard let first else { return self }
+		switch first {
+		case UInt8(ascii: "{"), UInt8(ascii: "["), UInt8(ascii: "\""), UInt8(ascii: "-"),
+			UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "t"), UInt8(ascii: "f"), UInt8(ascii: "n"):
+			return self
+		default:
+			return Data(base64Encoded: self) ?? self
+		}
 	}
 }
 
@@ -430,16 +420,16 @@ public extension Encodable {
 	///   - key: An optional key unique per file. Identical keys overwrite the same file. If no key is provided, the type name is used as the key.
 	///   - isSecure: If `true`, the file uses complete file protection, so it can be read only while the device is unlocked.
 	/// - Complexity: O(s), where s is the size of the encoded JSON.
-	/// - Important: Errors are written to `Logger.global` and are not thrown. An existing file with the same name is replaced atomically, unless a non-secure write finds the same bytes already stored.
+	/// - Important: Errors are written to `Logger.global` and are not thrown. An existing file with the same name is replaced atomically.
 	func writeFile(key: String? = nil, isSecure: Bool = false) {
 		let validKey = key ?? "\(type(of: self))"
 		let url = FileManager.default.appGroup.appendingPathComponent(validKey.hash.description)
 		writeFile(at: url, isSecure: isSecure)
 	}
 	
-	/// Writes the value as base64-encoded JSON to a file at a local URL.
+	/// Writes the value as JSON to a file at a local URL.
 	///
-	/// The file is replaced atomically, unless a non-secure write finds the same bytes already stored. Use this overload when you choose the location yourself, for example inside a folder you created.
+	/// The file is replaced atomically. Use this overload when you choose the location yourself, for example inside a folder you created.
 	///
 	/// - Parameters:
 	///   - url: The absolute local URL of the file.
@@ -448,9 +438,9 @@ public extension Encodable {
 	/// - Important: Errors are written to `Logger.global` and are not thrown.
 	func writeFile(at url: URL, isSecure: Bool = false) {
 		do {
-			let jsonData = try JSONEncoder.fileWriter.encode(self).base64EncodedData()
-			guard isSecure || !jsonData.isAlreadyStored(at: url) else { return }
-			try jsonData.write(to: url, options: isSecure ? [.completeFileProtection, .atomic] : .atomic)
+			let jsonData = try JSONEncoder.standard.encode(self)
+			let options: Data.WritingOptions = isSecure ? [.completeFileProtection, .atomic] : .atomic
+			try jsonData.write(to: url, options: options)
 		} catch {
 			Logger.global.log(basic: "❌ Encodable error \(error)")
 		}
@@ -541,7 +531,7 @@ public extension Decodable {
 		let validKey = key ?? "\(self)"
 		let url = FileManager.default.appGroup.appendingPathComponent(validKey.hash.description, isDirectory: false)
 		guard FileManager.default.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) else { return nil }
-		guard let result =  load(data: Data(base64Encoded: data) ?? data) else {
+		guard let result = load(data: data.decodedFileContent) else {
 			Logger.global.log(basic: "❌ Key load failed: \(validKey) - File: \(url)")
 			return nil
 		}
@@ -558,7 +548,7 @@ public extension Decodable {
 	/// - Complexity: O(s), where s is the size of the file.
 	static func loadFile(at url: URL) -> Self? {
 		guard let data = try? Data(contentsOf: url) else { return nil }
-		guard let result = load(data: Data(base64Encoded: data) ?? data) else {
+		guard let result = load(data: data.decodedFileContent) else {
 			Logger.global.log(basic: "❌ File load failed: \(url)")
 			return nil
 		}

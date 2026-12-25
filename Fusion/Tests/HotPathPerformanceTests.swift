@@ -112,6 +112,21 @@ final class HotPathPerformanceTests : PerformanceTestCase {
 		(0..<20).forEach { BenchmarkInstrument.removeFile(key: "rewrite.\($0)") }
 	}
 	
+	func testFileCreate() {
+		let instrument = BenchmarkInstrument.sample(1)
+		measureLoop {
+			BenchmarkInstrument.removeFile(key: "rewrite.\($0 % 20)")
+			instrument.writeFile(key: "rewrite.\($0 % 20)")
+		}
+		(0..<20).forEach { BenchmarkInstrument.removeFile(key: "rewrite.\($0)") }
+	}
+	
+	func testFileRead() {
+		BenchmarkInstrument.sample(1).writeFile(key: "rewrite.read")
+		measureLoop { _ in _ = BenchmarkInstrument.loadFile(key: "rewrite.read") }
+		BenchmarkInstrument.removeFile(key: "rewrite.read")
+	}
+	
 	func testFileListRewriteUnchanged() {
 		let instruments = (0..<696).map { BenchmarkInstrument.sample($0) }
 		instruments.writeFile(key: "rewrite.list")
