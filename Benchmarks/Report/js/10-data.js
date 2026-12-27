@@ -161,6 +161,12 @@ const CATALOG = {
 		how: "2,000 digit-masking replaces.",
 		why: "Sanitization and light parsing helpers."
 	},
+	testNormalizingDecimals: {
+		feature: "Decimal input normalizing",
+		measures: "String.normalizingDecimals(locale:)",
+		how: "2,000 passes over a grouped amount such as 1,234.56.",
+		why: "Runs on every keystroke and paste of an amount field."
+	},
 	testContainsCharacters: {
 		feature: "Fuzzy contains",
 		measures: "String.containsCharacters(_:)",

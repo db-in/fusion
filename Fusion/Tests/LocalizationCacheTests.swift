@@ -226,5 +226,20 @@ extension FusionSuite {
 			let restored = Locale.preferredLanguages.firstMap({ $0.matchingLanguage(in: previous) }) ?? "en"
 			#expect(Locale.preferredLanguage == restored)
 		}
+		
+		@Test
+		func normalizingDecimals_InARightToLeftLanguage_ShouldKeepTheDigitOrder() {
+			let previousSet = Bundle.languageSet
+			let previousLanguages = UserDefaults.standard.object(forKey: "AppleLanguages")
+			defer {
+				Bundle.languageSet = previousSet
+				UserDefaults.standard.set(previousLanguages, forKey: "AppleLanguages")
+			}
+			UserDefaults.standard.set(["ar"], forKey: "AppleLanguages")
+			Bundle.languageSet = ["ar"]
+			
+			#expect(Locale.preferredLocale.isRTL)
+			#expect("1,234.56".normalizingDecimals(locale: Locale(identifier: "en_US")) == "1234.56")
+		}
 	}
 }

@@ -90,6 +90,11 @@ final class CorePerformanceTests : PerformanceTestCase {
 		measureLoop { _ = "price \($0).56 USD".replacing(regex: "[0-9]", with: "#") }
 	}
 	
+	func testNormalizingDecimals() {
+		let locale = Locale(identifier: "en_US")
+		measureLoop { _ = "1,234.\($0 % 100)".normalizingDecimals(locale: locale) }
+	}
+	
 	func testContainsCharacters() {
 		measureLoop { _ = "Apple Inc. \($0)".containsCharacters("apl") }
 	}

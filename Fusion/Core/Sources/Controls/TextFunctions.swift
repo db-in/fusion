@@ -386,6 +386,56 @@ public extension String {
 		return Double("\(components.integer).\(fraction)") ?? 0
 	}
 	
+	func normalizingDecimals(locale: Locale = .preferredLocale) -> String? {
+		guard utf8.contains(where: { $0 < 48 || $0 > 57 }) else { return self }
+		var head = "", tail = ""
+		var mark, lead: Unicode.Scalar?
+		var count = 0, signs = 0, commas = 0, dots = 0, firstEnd = 0, lastEnd = 0, lastGroup = 0
+		var isEvenlyGrouped = true
+		
+		for scalar in unicodeScalars where (33..<128).contains(scalar.value) || !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+			guard scalar == "," || scalar == "." else {
+				if mark == nil, lead == nil {
+					if scalar == "-" || scalar == "+" { signs += 1 } else { lead = scalar }
+				}
+				tail.unicodeScalars.append(scalar)
+				count += 1
+				continue
+			}
+			if mark == nil {
+				firstEnd = count
+			} else {
+				lastGroup = count - lastEnd
+				isEvenlyGrouped = isEvenlyGrouped && (2...3).contains(lastGroup)
+			}
+			if scalar == "," { commas += 1 } else { dots += 1 }
+			mark = scalar
+			lastEnd = count
+			head.append(tail)
+			tail = ""
+		}
+		
+		guard let mark else { return tail }
+		let separator = locale.decimalSeparator ?? "."
+		let isSingle = (mark == "," ? commas : dots) == 1
+		let isGrouped = isEvenlyGrouped && (1...3).contains(firstEnd - signs) && lead != "0"
+		
+		if commas > 0, dots > 0 {
+			guard isSingle, isGrouped, lastGroup == 3 else { return nil }
+		} else {
+			let grouping = separator == "," || separator == "." ? locale.groupingSeparator : ","
+			if !isSingle || String(mark) == grouping, isGrouped, count - lastEnd == 3 {
+				head.append(tail)
+				return head
+			}
+			guard isSingle else { return nil }
+		}
+		
+		head.append(separator)
+		head.append(tail)
+		return head
+	}
+	
 	/// Converts any numeral in the string to the numerals of a given locale, preserving all non-numeral characters as they are.
 	///
 	/// The method builds one map entry per digit, from a cached `NumberFormatter` for the locale, and then replaces each digit in the string. The `testConvertedDigitsToLocale` benchmark measures 32,157 ns per call on macOS in the 2.1.1 baseline, so keep it off the per-frame path.

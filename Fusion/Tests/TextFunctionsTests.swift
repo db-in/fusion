@@ -227,6 +227,45 @@ struct TextFunctionsToStringTests {
 		let locale = Locale(identifier: "en_US")
 		#expect(12.34.toString(decimals: 0, locale: locale, multiplier: 100) == "1,234")
 	}
+	
+// MARK: - Normalizing decimals
+	
+	@Test(arguments: [
+		("en_US", "", ""),
+		("en_US", "1234", "1234"),
+		("en_US", ",", "."),
+		("en_US", "1,", "1."),
+		("en_US", ",5", ".5"),
+		("en_US", "1,5", "1.5"),
+		("en_US", "1.5", "1.5"),
+		("en_US", "1.234", "1.234"),
+		("en_US", "0,125", "0.125"),
+		("en_US", "49896,5", "49896.5"),
+		("en_US", " 49,896.5\n", "49896.5"),
+		("en_US", "1,234", "1234"),
+		("en_US", "-1,234", "-1234"),
+		("en_US", "1,234,567", "1234567"),
+		("en_US", "1,234.50", "1234.50"),
+		("en_US", "1.234,50", "1234.50"),
+		("en_IN", "1,00,000", "100000"),
+		("es_ES", "1.5", "1,5"),
+		("es_ES", "1.234", "1234"),
+		("es_ES", "1,234", "1,234"),
+		("es_ES", "1,234.50", "1234,50"),
+		("fr_FR", "1\u{202F}234,5", "1234,5"),
+		("fr_FR", "1.5", "1,5"),
+	])
+	func normalizingDecimals_WithReadableNumber_ShouldUseTheLocaleSeparator(identifier: String, text: String, expected: String) {
+		let locale = Locale(identifier: identifier)
+		let result = text.normalizingDecimals(locale: locale)
+		#expect(result == expected)
+		#expect(result?.normalizingDecimals(locale: locale) == expected)
+	}
+	
+	@Test(arguments: ["1.2.3", "1,5.0", "1,5,", "1.234,567,890", "0,000,000"])
+	func normalizingDecimals_WithUnreadableNumber_ShouldReturnNil(text: String) {
+		#expect(text.normalizingDecimals(locale: Locale(identifier: "en_US")) == nil)
+	}
 }
 
 // MARK: - Test case
