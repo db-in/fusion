@@ -5,156 +5,369 @@
 #if canImport(UIKit) && canImport(SwiftUI) && !os(watchOS)
 import SwiftUI
 
-// MARK: - Type - OdometerGlyph
+// MARK: - Type - OdometerMotion
 
-/// One character of an odometer number, identified by its position from the trailing end.
-///
-/// The identifier counts from the end of the string, so the trailing character has an `id` of `0`. The stagger delay of a glyph is its `id` times the stagger step. Characters that are not digits are drawn as plain text and do not roll.
-///
-/// ```text
-///  character:  1   ,   2   5   0
-///  id:         4   3   2   1   0
-/// ```
-///
-/// - Complexity: O(*n*) to split a string, where *n* is the number of characters.
-struct OdometerGlyph: Identifiable, Equatable {
+struct OdometerMotion {
 	
-	/// The position of the character, counted from the trailing end. It is the identity in a `ForEach` and the stagger step.
-	let id: Int
+	let ease: Ease
+	let duration: Double
+	let stagger: Double
 	
-	/// The character that this glyph draws.
-	let character: Character
-	
-	/// The digit value of the character, or `nil` when the character is not a digit.
-	var digit: Int? { character.wholeNumberValue }
-	
-	/// Splits a string into one glyph per character.
-	///
-	/// - Parameter string: The number to split.
-	/// - Returns: The glyphs, in the order of the characters, each with its position counted from the end.
-	/// - Complexity: O(*n*), where *n* is the number of characters in `string`.
-	static func glyphs(for string: String) -> [OdometerGlyph] {
-		let count = string.count
-		var result: [OdometerGlyph] = []
-		result.reserveCapacity(count)
-		var index = 0
-		for character in string {
-			result.append(.init(id: count - 1 - index, character: character))
-			index += 1
+	private var bounce: CGFloat? {
+		switch ease {
+		case .elasticIn, .elasticOut, .elasticInOut: return 0.6
+		case .bounceIn, .bounceOut, .bounceInOut: return 0.35
+		default: return nil
 		}
-		return result
+	}
+	
+	private var curve: CAMediaTimingFunction {
+		let points: (Float, Float, Float, Float)
+		switch ease {
+		case .linear: return .init(name: .linear)
+		case .smoothIn: points = (0.55, 0.085, 0.68, 0.53)
+		case .smoothOut: points = (0.25, 0.46, 0.45, 0.94)
+		case .smoothInOut: points = (0.455, 0.03, 0.515, 0.955)
+		case .strongIn: points = (0.755, 0.05, 0.855, 0.06)
+		case .strongOut: points = (0.23, 1, 0.32, 1)
+		case .strongInOut: points = (0.86, 0, 0.07, 1)
+		case .backIn: points = (0.6, -0.28, 0.735, 0.045)
+		case .backOut: points = (0.175, 0.885, 0.32, 1.275)
+		case .backInOut: points = (0.68, -0.55, 0.265, 1.55)
+		default: return .init(name: .easeOut)
+		}
+		return .init(controlPoints: points.0, points.1, points.2, points.3)
+	}
+	
+	func animation(_ keyPath: String, from: CGFloat, to: CGFloat = 0, delay: Double, in layer: CALayer) -> CABasicAnimation {
+		let animation: CABasicAnimation
+		if let bounce {
+			let spring = CASpringAnimation(perceptualDuration: duration, bounce: bounce)
+			spring.keyPath = keyPath
+			spring.duration = spring.settlingDuration
+			animation = spring
+		} else {
+			animation = CABasicAnimation(keyPath: keyPath)
+			animation.duration = duration
+			animation.timingFunction = curve
+		}
+		animation.fromValue = from
+		animation.toValue = to
+		animation.isAdditive = keyPath != "opacity"
+		animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
+		animation.fillMode = .backwards
+		return animation
 	}
 }
 
-// MARK: - Type - OdometerDigit
+// MARK: - Type - OdometerItem
 
-/// A single digit column that rolls vertically to show its value.
-///
-/// The view draws its first run hidden, which gives it the size of one digit. The ten runs, one for each digit from `0` to `9`, are stacked in a column. The column moves up by `digit` heights and is clipped, so only the wanted digit is visible. The movement is animated by the view that owns the column.
-struct OdometerDigit: View {
+struct OdometerItem {
 	
-	/// The digit to show, from `0` to `9`.
-	let digit: Int
+	enum Key: Hashable {
+		case prefix, glyph(Int), symbol(Int), suffix
+		
+		static func of(_ glyph: OdometerGlyph) -> Key {
+			glyph.digit == nil ? .symbol(glyph.id) : .glyph(glyph.id)
+		}
+	}
 	
-	/// The ten strings for the digits `0` to `9`, in order. Index `i` holds digit `i`. The view needs at least ten entries, and it reads the first one to size the column.
-	let runs: [AttributedString]
+	let key: Key
+	let frame: CGRect
+	let image: CGImage?
+	let digit: Int?
 	
-	var body: some View {
-		Text(runs[0])
-			.hidden()
-			.overlay(alignment: .top) {
-				GeometryReader { proxy in
-					VStack(spacing: 0) {
-						ForEach(0..<10, id: \.self) { value in
-							Text(runs[value])
-								.frame(width: proxy.size.width, height: proxy.size.height)
-						}
-					}
-					.offset(y: -CGFloat(digit) * proxy.size.height)
+	var contentsRect: CGRect {
+		digit.map { CGRect(x: 0, y: CGFloat($0) / 10, width: 1, height: 0.1) } ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+	}
+}
+
+extension CGSize {
+	
+	func odometerScale(fitting proposed: CGFloat, minimum: CGFloat = 0) -> CGFloat {
+		width > 0 ? min(1, max(minimum, proposed / width)) : 1
+	}
+}
+
+// MARK: - Type - OdometerGlyphs
+
+struct OdometerGlyphImage {
+	let image: CGImage?
+	let size: CGSize
+	let width: CGFloat
+	let baseline: CGFloat
+}
+
+struct OdometerGlyphStyle: Hashable {
+	let attributes: AttributeContainer
+	let scheme: ColorScheme
+	let contrast: ColorSchemeContrast
+	let dynamicType: DynamicTypeSize
+	let weight: LegibilityWeight?
+	let font: Font?
+	let scale: CGFloat
+	let direction: LayoutDirection
+	let environment: String
+	
+	init(_ attributes: AttributeContainer, _ values: EnvironmentValues) {
+		self.attributes = attributes
+		scheme = values.colorScheme
+		contrast = values.colorSchemeContrast
+		dynamicType = values.dynamicTypeSize
+		weight = values.legibilityWeight
+		font = values.font
+		scale = values.displayScale
+		direction = values.layoutDirection
+		environment = attributes.uiKit.foregroundColor == nil && attributes.swiftUI.foregroundColor == nil ? "\(values)" : ""
+	}
+}
+
+@MainActor
+enum OdometerGlyphs {
+	
+	private struct Key: Hashable {
+		let text: AttributedString
+		let style: OdometerGlyphStyle
+		let phase: CGFloat
+		let isStrip: Bool
+	}
+	
+	private final class Baseline: @unchecked Sendable {
+		var value: CGFloat = 0
+	}
+	
+	private static var images: [Key: OdometerGlyphImage] = [:]
+	
+	static func pixel(_ position: CGFloat, _ environment: EnvironmentValues) -> (origin: CGFloat, phase: CGFloat) {
+		let origin = (position * environment.displayScale + 0.001).rounded(.down) / environment.displayScale
+		return (origin, max(0, ((position - origin) * 100).rounded() / 100))
+	}
+	
+	static func text(_ text: AttributedString, _ environment: EnvironmentValues, phase: CGFloat = 0) -> OdometerGlyphImage {
+		let style = OdometerGlyphStyle(text.runs.first?.attributes ?? .init(), environment)
+		return cached(.init(text: text, style: style, phase: phase, isStrip: false)) {
+			render(Text(text), environment, phase: phase)
+		}
+	}
+	
+	static func strip(_ attributes: AttributeContainer, _ environment: EnvironmentValues, phase: CGFloat = 0) -> OdometerGlyphImage {
+		let style = OdometerGlyphStyle(attributes, environment)
+		return cached(.init(text: .init(), style: style, phase: phase, isStrip: true)) {
+			let zero = text(AttributedString("0", attributes: attributes), environment)
+			let height = zero.size.height
+			let column = VStack(spacing: 0) {
+				ForEach(0..<10, id: \.self) { value in
+					Text(AttributedString("\(value)", attributes: attributes))
+						.frame(width: zero.width, height: height)
 				}
 			}
-			.clipped()
+			let image = render(column, environment, phase: phase)
+			return .init(image: image.image, size: .init(width: image.size.width, height: height), width: zero.width, baseline: zero.baseline)
+		}
+	}
+	
+	private static func cached(_ key: Key, _ make: () -> OdometerGlyphImage) -> OdometerGlyphImage {
+		if let image = images[key] { return image }
+		let image = make()
+		if images.count > 512 { images = [:] }
+		images[key] = image
+		return image
+	}
+	
+	private static func render(_ content: some View, _ environment: EnvironmentValues, phase: CGFloat) -> OdometerGlyphImage {
+		let baseline = Baseline()
+		let renderer = ImageRenderer(content: HStack(alignment: .firstTextBaseline, spacing: 0) {
+			content.alignmentGuide(.firstTextBaseline) { dimensions in
+				baseline.value = dimensions[.firstTextBaseline]
+				return baseline.value
+			}
+			Color.clear.frame(width: 0, height: 0)
+		}.padding(.leading, phase).environment(\.self, environment))
+		renderer.scale = environment.displayScale
+		var image: CGImage?
+		var width: CGFloat = 0
+		UITraitCollection(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light).performAsCurrent {
+			renderer.render { size, _ in width = size.width - phase }
+			image = renderer.cgImage
+		}
+		let scale = environment.displayScale
+		let size = CGSize(width: CGFloat(image?.width ?? 0) / scale, height: CGFloat(image?.height ?? 0) / scale)
+		return .init(image: image, size: size, width: width, baseline: baseline.value)
+	}
+}
+
+// MARK: - Type - OdometerRow
+
+struct OdometerRow {
+	
+	var items: [OdometerItem] = []
+	var size = CGSize.zero
+	var baseline: CGFloat = 0
+	
+	@MainActor
+	init(_ segments: TextAnimationSegments, _ environment: EnvironmentValues) {
+		let prefix = segments.prefix.characters.isEmpty ? [] : [(OdometerItem.Key.prefix, segments.prefix, nil as OdometerGlyph?)]
+		let suffix = segments.suffix.characters.isEmpty ? [] : [(OdometerItem.Key.suffix, segments.suffix, nil as OdometerGlyph?)]
+		let glyphs = segments.glyphs.map { (OdometerItem.Key.of($0), AttributedString(String($0.character), attributes: segments.numberAttributes), Optional($0)) }
+		var position: CGFloat = 0
+		let parts = (prefix + glyphs + suffix).map { key, text, glyph in
+			let (origin, phase) = OdometerGlyphs.pixel(position, environment)
+			let image = glyph?.digit == nil
+				? OdometerGlyphs.text(text, environment, phase: phase)
+				: OdometerGlyphs.strip(segments.numberAttributes, environment, phase: phase)
+			position += image.width
+			return (key: key, image: image, digit: glyph?.digit, origin: origin)
+		}
+		baseline = parts.map(\.image.baseline).max() ?? 0
+		items = parts.map {
+			.init(key: $0.key,
+				  frame: .init(x: $0.origin, y: baseline - $0.image.baseline, width: $0.image.size.width, height: $0.image.size.height),
+				  image: $0.image.image,
+				  digit: $0.digit)
+		}
+		size = .init(width: position, height: items.map(\.frame.maxY).max() ?? 0)
+	}
+}
+
+// MARK: - Type - OdometerLayersView
+
+final class OdometerLayersView: UIView {
+	
+	private var items: [OdometerItem.Key: CALayer] = [:]
+	private var text: String?
+	private var serial = 0
+	
+	var naturalSize = CGSize.zero {
+		didSet {
+			if naturalSize != oldValue {
+				setNeedsLayout()
+			}
+		}
+	}
+	
+	override init(frame: CGRect) {
+		super.init(frame: frame)
+		isUserInteractionEnabled = false
+		backgroundColor = .clear
+	}
+	
+	required init?(coder: NSCoder) { nil }
+	
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		let scale = naturalSize.odometerScale(fitting: bounds.width)
+		let shift = (scale - 1) / 2
+		layer.sublayerTransform = CATransform3DConcat(CATransform3DMakeScale(scale, scale, 1),
+													  CATransform3DMakeTranslation(bounds.width * shift, bounds.height * shift, 0))
+	}
+	
+	func apply(_ row: [OdometerItem], text: String, motion: OdometerMotion) {
+		let motion = self.text == nil || self.text == text ? nil : motion
+		self.text = text
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		CATransaction.setCompletionBlock { [weak self] in self?.removeLeftovers() }
+		var leaving = items
+		for item in row {
+			let existing = leaving.removeValue(forKey: item.key)
+			let target = existing ?? CALayer()
+			if existing == nil {
+				layer.addSublayer(target)
+				items[item.key] = target
+			}
+			let previous = (position: target.position, digit: target.contentsRect.minY)
+			target.contents = item.image
+			target.contentsRect = item.contentsRect
+			target.frame = item.frame
+			guard let motion else { continue }
+			if existing == nil {
+				add(motion.animation("position.y", from: item.frame.height, delay: 0, in: target), to: target)
+				add(motion.animation("opacity", from: 0, to: 1, delay: 0, in: target), to: target)
+				continue
+			}
+			let rolls = previous.digit != item.contentsRect.minY
+			var delay = 0.0
+			if rolls, case .glyph(let index) = item.key {
+				delay = Double(index) * motion.stagger
+			}
+			if rolls {
+				add(motion.animation("contentsRect.origin.y", from: previous.digit - item.contentsRect.minY, delay: delay, in: target), to: target)
+			}
+			if previous.position.x != target.position.x {
+				add(motion.animation("position.x", from: previous.position.x - target.position.x, delay: delay, in: target), to: target)
+			}
+			if previous.position.y != target.position.y {
+				add(motion.animation("position.y", from: previous.position.y - target.position.y, delay: delay, in: target), to: target)
+			}
+		}
+		for (key, target) in leaving {
+			items[key] = nil
+			guard let motion else {
+				target.removeFromSuperlayer()
+				continue
+			}
+			target.position.y += target.bounds.height
+			target.opacity = 0
+			add(motion.animation("position.y", from: -target.bounds.height, delay: 0, in: target), to: target)
+			add(motion.animation("opacity", from: 1, to: 0, delay: 0, in: target), to: target)
+		}
+		CATransaction.commit()
+	}
+	
+	private func add(_ animation: CAAnimation, to target: CALayer) {
+		serial += 1
+		target.add(animation, forKey: "odometer\(serial)")
+	}
+	
+	private func removeLeftovers() {
+		let sublayers = layer.sublayers ?? []
+		guard sublayers.allSatisfy({ $0.animationKeys()?.isEmpty != false }) else { return }
+		sublayers.filter { !items.values.contains($0) }.forEach { $0.removeFromSuperlayer() }
+	}
+}
+
+// MARK: - Type - OdometerLayers
+
+struct OdometerLayers: UIViewRepresentable {
+	
+	let row: [OdometerItem]
+	let text: String
+	let motion: OdometerMotion
+	let size: CGSize
+	let minimumScale: CGFloat
+	
+	func sizeThatFits(_ proposal: ProposedViewSize, uiView: OdometerLayersView, context: Context) -> CGSize? {
+		let scale = size.odometerScale(fitting: proposal.width ?? size.width, minimum: minimumScale)
+		return .init(width: size.width * scale, height: size.height * scale)
+	}
+	
+	func makeUIView(context: Context) -> OdometerLayersView {
+		.init()
+	}
+	
+	func updateUIView(_ view: OdometerLayersView, context: Context) {
+		view.naturalSize = size
+		view.apply(row, text: text, motion: motion)
 	}
 }
 
 // MARK: - Type - OdometerText
 
-/// A view that shows a number as a row of rolling digit columns.
-///
-/// `OdometerText` is the view behind the ``TextAnimationStyle/odometer(stagger:)`` style. The prefix and the suffix are drawn as plain text. Each digit of the number is an `OdometerDigit`, so a change to one digit rolls only that column. Other characters are drawn as they are.
-///
-/// ```text
-///  TextAnimationSegments
-///     │ prefix ──► Text
-///     │ glyphs ──► ForEach
-///     │              ├─ digit ──► OdometerDigit, animated with delay id × stagger
-///     │              └─ other ──► Text
-///     │ suffix ──► Text
-/// ```
-///
-/// ## Usage
-///
-/// ```swift
-/// let segments = TextAnimationSegments(NSAttributedString(string: "1,250"), includeDigitRuns: true)
-/// OdometerText(segments: segments, animation: Ease.backOut.animation(duration: 0.6), stagger: 0.05)
-/// ```
-///
-/// ## Behind the scenes
-///
-/// 1. The segments provide the prefix, the glyphs, and the suffix. The ten digit strings are shared by every column.
-/// 2. The body lays out the prefix, the glyphs, and the suffix in one row, aligned on the first text baseline.
-/// 3. Each digit column is animated with `animation.delay(id × stagger)`, keyed on the digit value. SwiftUI animates only the columns whose digit changed.
-/// 4. Glyphs enter with a move from the bottom combined with an opacity change.
-/// 5. Without a number, the body shows the full text.
-///
-/// ## Thread safety
-///
-/// `OdometerText` is a SwiftUI view with no shared state. SwiftUI creates and evaluates it on the main thread.
-///
-/// ## Performance
-///
-/// No baseline benchmark measures this view. Each digit column evaluates ten `Text` views, so the cost grows with the number of digits. The per-frame budget of 5 µs (PERFORMANCE.md) applies to the work that runs during each animation frame.
-///
-/// - Complexity: O(*d*) views per body evaluation, where *d* is the number of characters in the number. Each digit column adds ten `Text` views.
-/// - Important: The segments must be built with `includeDigitRuns: true`. Without the digit runs, a number that contains a digit traps when the column reads `runs[0]`.
-/// - Important: `accessibilityElement(children: .ignore)` gives VoiceOver the whole number as one label, instead of the individual columns.
-/// - SeeAlso: ``TextAnimationStyle``, `OdometerDigit`, `TextAnimationSegments`.
 struct OdometerText: View {
 	
-	/// The parsed text to draw, including the prefix, the glyphs, the suffix, and the digit runs.
 	let segments: TextAnimationSegments
+	let motion: OdometerMotion
 	
-	/// The animation applied to each digit column. The stagger delay is added to it.
-	let animation: Animation
-	
-	/// The delay, in seconds, for each character position, counted from the trailing end.
-	let stagger: Double
-	
-	/// Draws one glyph as a rolling column when it is a digit, or as plain text otherwise.
-	///
-	/// - Parameter glyph: The glyph to draw.
-	@ViewBuilder
-	private func glyphView(_ glyph: OdometerGlyph) -> some View {
-		if let digit = glyph.digit {
-			OdometerDigit(digit: digit, runs: segments.digitRuns)
-				.animation(animation.delay(Double(glyph.id) * stagger), value: digit)
-		} else {
-			Text(AttributedString(String(glyph.character), attributes: segments.numberAttributes))
-		}
-	}
+	@Environment(\.self) private var environment
 	
 	var body: some View {
-		if segments.hasNumber {
-			HStack(alignment: .firstTextBaseline, spacing: 0) {
-				Text(segments.prefix)
-				ForEach(segments.glyphs) { glyph in
-					glyphView(glyph)
-						.transition(.move(edge: .bottom).combined(with: .opacity))
-				}
-				Text(segments.suffix)
-			}
-			.accessibilityElement(children: .ignore)
-			.accessibilityLabel(segments.string)
+		if segments.hasNumber && environment.redactionReasons.isEmpty {
+			let row = OdometerRow(segments, environment)
+			OdometerLayers(row: row.items, text: segments.string, motion: motion, size: row.size, minimumScale: environment.minimumScaleFactor)
+				.alignmentGuide(.firstTextBaseline) { row.baseline * row.size.odometerScale(fitting: $0.width) }
+				.alignmentGuide(.lastTextBaseline) { row.baseline * row.size.odometerScale(fitting: $0.width) }
+				.accessibilityElement(children: .ignore)
+				.accessibilityLabel(segments.string)
 		} else {
 			Text(segments.full)
 		}
@@ -163,17 +376,14 @@ struct OdometerText: View {
 
 private struct OdometerPreview: View {
 	
-	@State private var value: Int = 1_284
+	@State private var value = 1_284
 	
 	var body: some View {
 		VStack(spacing: 24) {
-			OdometerText(segments: .init(NSAttributedString(string: "\(value)", attributes: [.font: UIFont.systemFont(ofSize: 48, weight: .bold)]), includeDigitRuns: true),
-						 animation: Ease.backOut.animation(duration: 0.6),
-						 stagger: 0.05)
-			Button("Random") {
-				withAnimation { value = Int.random(in: 0...99_999) }
-			}
-			.buttonStyle(.borderedProminent)
+			OdometerText(segments: .init(NSAttributedString(string: "$\(value)", attributes: [.font: UIFont.systemFont(ofSize: 48, weight: .bold)])),
+						 motion: .init(ease: .backOut, duration: 0.6, stagger: 0.05))
+			Button("Random") { value = Int.random(in: 0...99_999) }
+				.buttonStyle(.borderedProminent)
 		}
 	}
 }

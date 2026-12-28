@@ -196,7 +196,8 @@ public extension Bundle {
 	
 	private static func lookUpLocalizedString(language: String, key: String, table: String?) -> String? {
 		let value = cachedLanguages.wrappedValue[language]?.firstMap({ $0.localizedString(forKey: key, table: table) })
-		return value ?? localizableBundles.firstMap({ $0.localizedString(language: language, key: key, table: table) })
+		let find: (Bundle) -> String? = { $0.localizedString(language: language, key: key, table: table) }
+		return value ?? hints.firstMap(find) ?? localizableBundles.firstMap(find)
 	}
 	
 	/// Adds a bundle to ``hints`` so that it is scanned first when resolving localized resources.

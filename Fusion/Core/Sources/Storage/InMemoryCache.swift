@@ -190,7 +190,7 @@ public struct InMemoryCache {
 	
 	static func getOrLoad<T>(key: String, load: () -> T?) -> T? {
 		if let value = getRaw(key: key) as? T { return value }
-		return set(key: key, newValue: load())
+		return load().flatMap { set(key: key, newValue: $0) }
 	}
 	
 	/// Removes the cached value and its reference for a key, so the next read misses.

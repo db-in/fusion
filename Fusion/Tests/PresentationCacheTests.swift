@@ -31,12 +31,12 @@ extension FusionSuite {
 		}
 		
 		@Test
-		func getOrLoad_WithAnotherCachedType_ShouldDropItWhenTheLoadMisses() {
+		func getOrLoad_WhenAValueIsCachedDuringAFailedLoad_ShouldKeepIt() {
 			let key = "load-\(UUID().uuidString)"
-			InMemoryCache.set(key: key, newValue: "text")
+			let load = { () -> String? in InMemoryCache.set(key: key, newValue: "text"); return nil }
 			
-			#expect(InMemoryCache.getOrLoad(key: key) { nil as Int? } == nil)
-			#expect(InMemoryCache.getRaw(key: key) == nil)
+			#expect(InMemoryCache.getOrLoad(key: key, load: load) == nil)
+			#expect(InMemoryCache.getRaw(key: key) as? String == "text")
 		}
 		
 #if canImport(SwiftUI)

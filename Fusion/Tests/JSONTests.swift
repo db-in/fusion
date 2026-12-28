@@ -81,6 +81,20 @@ extension FusionSuite {
 		}
 		
 		@Test
+		func anyCodable_WithEveryJSONType_ShouldDecodeTheMatchingSwiftType() throws {
+			let json = #"["1",1,1.0,1.5,true,null,{"id":1},[1]]"#
+			let values = try #require(AnyCodable.load(data: Data(json.utf8))?.value as? [Any?])
+			#expect(values[0] as? String == "1")
+			#expect(values[1] as? Int == 1)
+			#expect(values[2] as? Int == 1)
+			#expect(values[3] as? Double == 1.5)
+			#expect(values[4] as? Bool == true)
+			#expect(values[5] == nil)
+			#expect((values[6] as? [String: Any?])?["id"] as? Int == 1)
+			#expect((values[7] as? [Any?])?.count == 1)
+		}
+		
+		@Test
 		func encodable_WithInvalidData_ShouldReturnNil() {
 			let nilObject: PersonMock? = nil
 			#expect(nilObject.dictionaryObject.isEmpty)

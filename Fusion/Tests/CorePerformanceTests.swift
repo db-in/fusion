@@ -71,6 +71,12 @@ final class CorePerformanceTests : PerformanceTestCase {
 		measureLoop { _ in _ = object.map(to: BenchmarkPrice.self, keyPath: "data.quote") }
 	}
 	
+	func testAnyCodableDecodeArrayOf500() {
+		let row = #"{"symbol":"AAPL","digits":2,"price":189.25,"enabled":true,"note":null,"tags":["tech"],"session":{"open":0,"close":86400}}"#
+		let data = Data("[\(Array(repeating: row, count: 500).joined(separator: ","))]".utf8)
+		measureLoop(iterations: 20) { _ in _ = AnyCodable.load(data: data) }
+	}
+	
 // MARK: - Encryption and Text
 	
 	func testSHA256OfOneKilobyte() {

@@ -148,6 +148,20 @@ extension FusionSuite {
 		}
 		
 		@Test
+		func localized_WithTheKeyInAHintAndInALoadedBundle_ShouldPreferTheHint() throws {
+			let loaded = RuntimeBundle()
+			let hinted = RuntimeBundle(table: loaded.table)
+			defer { loaded.cleanUp() }
+			try loaded.write(["shared_key": "From loaded bundle"], language: "en")
+			try hinted.write(["shared_key": "From hint"], language: "en")
+			_ = try #require(loaded.bundle)
+			
+			withHint(hinted) {
+				#expect("shared_key".localized(for: "en", table: loaded.table) == "From hint")
+			}
+		}
+		
+		@Test
 		func localizableBundles_ShouldSkipSystemBundlesThatAreNotHints() {
 			let hints = Bundle.hints
 			let searched = Bundle.localizableBundles.filter { !hints.contains($0) }

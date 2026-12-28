@@ -49,7 +49,7 @@ import SwiftUI
 /// 3. Animations start at most once per ``throttle`` seconds. A change inside the window waits for the window to end. If a newer value arrives meanwhile, SwiftUI cancels the waiting task, so only the latest value animates. With a throttle of `0.3` and ten changes in one second, animations start at `0`, `0.3`, `0.6`, and `0.9` seconds.
 /// 4. `counting` runs a ``Tween`` from the displayed value to the new one. On each frame the number is rebuilt only when the value truncated to the source decimals changes (see `quantized(_:decimals:)`).
 /// 5. `scramble` runs a ``Tween`` from `0` to `1` on the key `progress`. Digits are settled from left to right as the progress reaches them, and the rest are random.
-/// 6. `numericText` and `odometer` set the new segments inside `withAnimation`, so SwiftUI interpolates the change.
+/// 6. `numericText` and `odometer` set the new segments inside `withAnimation`. SwiftUI interpolates `numericText`, and `OdometerText` animates its layers with Core Animation.
 /// 7. `wave` increments a cycle counter inside `withAnimation`. `WaveText` animates its renderer from that counter.
 /// 8. Each counting tween has a name built from a UUID, so the modifier stops the previous count before it starts a new one.
 ///
@@ -64,7 +64,7 @@ import SwiftUI
 /// - A value change parses the whole source once, and the cost grows with the length of the text.
 /// - A `counting` frame that does not change the displayed digits is O(1), because the rebuild is skipped.
 /// - A `scramble` frame rebuilds the whole text on every tick, so it is the most expensive style per frame.
-/// - `numericText`, `odometer`, and `wave` do their per-frame work inside SwiftUI.
+/// - `numericText` and `wave` do their per-frame work inside SwiftUI. `odometer` leaves it to the render server.
 ///
 /// - Complexity: O(*L*) per value change, where *L* is the length of the source text. A `counting` or `scramble` frame that rebuilds the text is also O(*L*).
 /// - Important: The `.wave` style needs iOS 18, tvOS 18, or visionOS 2. Other platforms fall back to `numericText`.
@@ -121,7 +121,7 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 		case .numericText:
 			numericText
 		case .odometer(let stagger):
-			OdometerText(segments: segments, animation: animation, stagger: stagger)
+			OdometerText(segments: segments, motion: .init(ease: ease, duration: duration, stagger: stagger))
 		case .wave(let amplitude):
 			if #available(iOS 18.0, tvOS 18.0, visionOS 2.0, *) {
 				WaveText(segments: segments, amplitude: amplitude, cycle: waveCycle)
@@ -143,13 +143,8 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 		return NSAttributedString(string: source.content)
 	}
 	
-	private var needsDigitRuns: Bool {
-		if case .odometer = style { return true }
-		return false
-	}
-	
 	private func prepare(from attributed: NSAttributedString) {
-		segments = .init(attributed, includeDigitRuns: needsDigitRuns)
+		segments = .init(attributed)
 		currentValue = segments.value
 		tweenStartValue = currentValue
 		targetValue = currentValue
@@ -281,7 +276,7 @@ public struct TextUpdateModifier: ViewModifier, TweenDelegate {
 	}
 	
 	private func animateCounting(to attributed: NSAttributedString) {
-		segments = .init(attributed, includeDigitRuns: false)
+		segments = .init(attributed)
 		let newTarget = segments.value
 		guard newTarget != currentValue else {
 			if !Tween.tweens(withName: tweenName).isEmpty { return }

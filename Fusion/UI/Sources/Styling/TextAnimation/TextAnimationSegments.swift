@@ -5,6 +5,47 @@
 #if canImport(UIKit) && canImport(SwiftUI) && !os(watchOS)
 import SwiftUI
 
+// MARK: - Type - OdometerGlyph
+
+/// One character of an odometer number, identified by its position from the trailing end.
+///
+/// The identifier counts from the end of the string, so the trailing character has an `id` of `0`. The stagger delay of a glyph is its `id` times the stagger step. Characters that are not digits are drawn as plain text and do not roll.
+///
+/// ```text
+///  character:  1   ,   2   5   0
+///  id:         4   3   2   1   0
+/// ```
+///
+/// - Complexity: O(*n*) to split a string, where *n* is the number of characters.
+struct OdometerGlyph: Identifiable, Equatable {
+	
+	/// The position of the character, counted from the trailing end. It is the identity of the glyph and the stagger step.
+	let id: Int
+	
+	/// The character that this glyph draws.
+	let character: Character
+	
+	/// The digit value of the character, or `nil` when the character is not a digit.
+	var digit: Int? { character.wholeNumberValue }
+	
+	/// Splits a string into one glyph per character.
+	///
+	/// - Parameter string: The number to split.
+	/// - Returns: The glyphs, in the order of the characters, each with its position counted from the end.
+	/// - Complexity: O(*n*), where *n* is the number of characters in `string`.
+	static func glyphs(for string: String) -> [OdometerGlyph] {
+		let count = string.count
+		var result: [OdometerGlyph] = []
+		result.reserveCapacity(count)
+		var index = 0
+		for character in string {
+			result.append(.init(id: count - 1 - index, character: character))
+			index += 1
+		}
+		return result
+	}
+}
+
 // MARK: - Type - TextAnimationSegments
 
 /// The parsed form of a text that holds a number: the text before the number, the number, and the text after it.
@@ -25,7 +66,7 @@ import SwiftUI
 /// import Foundation
 ///
 /// let text = NSAttributedString(string: "Total 1,250.50 USD")
-/// let segments = TextAnimationSegments(text, locale: Locale(identifier: "en_US"), includeDigitRuns: true)
+/// let segments = TextAnimationSegments(text, locale: Locale(identifier: "en_US"))
 /// let frame = segments.composed(number: segments.formatted(value: 1_300))
 /// ```
 ///
@@ -36,7 +77,6 @@ import SwiftUI
 /// 3. The attributes of the first run of the number are kept as `numberAttributes`.
 /// 4. `decimals` counts the characters after the locale's decimal separator. `value` parses the number with `decimalComponents(locale:)`.
 /// 5. `glyphs` holds one ``OdometerGlyph`` per character, and `digitCount` counts the digits.
-/// 6. When `includeDigitRuns` is `true`, ten digit strings take the number's attributes. Otherwise `digitRuns` is empty.
 ///
 /// ## Thread safety
 ///
@@ -56,7 +96,6 @@ import SwiftUI
 struct TextAnimationSegments {
 	
 	private static let numberRegex: NSRegularExpression? = try? NSRegularExpression(pattern: "[0-9][0-9.,]*", options: [])
-	private static let digitSymbols: [String] = (0...9).map { "\($0)" }
 	
 	/// The full source string the segments were parsed from.
 	let string: String
@@ -87,11 +126,8 @@ struct TextAnimationSegments {
 	/// The attributes of the first run of the number. New digits are drawn with them.
 	let numberAttributes: AttributeContainer
 	
-	/// One glyph per character of ``number``. The odometer style uses them to place each column.
+	/// One glyph per character of ``number``. The odometer style uses them to place each digit.
 	let glyphs: [OdometerGlyph]
-	
-	/// The strings `0` to `9`, with the attributes of the number. Empty unless the segments were built with `includeDigitRuns`.
-	let digitRuns: [AttributedString]
 	
 	/// The number of digits in ``number``. Separators are not counted.
 	let digitCount: Int
@@ -104,9 +140,8 @@ struct TextAnimationSegments {
 	/// - Parameters:
 	///   - attributed: The text to parse. Its attributes are kept on every part.
 	///   - locale: The locale used to read the decimal separator and parse the value.
-	///   - includeDigitRuns: Whether to build the ten digit strings that the odometer style needs.
-	/// - Complexity: O(*n*), where *n* is the length of `attributed`. With `includeDigitRuns`, ten more strings are built.
-	init(_ attributed: NSAttributedString = .init(), locale: Locale = .preferredLocale, includeDigitRuns: Bool = false) {
+	/// - Complexity: O(*n*), where *n* is the length of `attributed`.
+	init(_ attributed: NSAttributedString = .init(), locale: Locale = .preferredLocale) {
 		let string = attributed.string
 		self.string = string
 		self.locale = locale
@@ -121,7 +156,6 @@ struct TextAnimationSegments {
 			suffix = .init()
 			numberAttributes = .init()
 			glyphs = []
-			digitRuns = []
 			digitCount = 0
 			return
 		}
@@ -136,7 +170,6 @@ struct TextAnimationSegments {
 		suffix = AttributedString(full[bounds.upperBound...])
 		numberAttributes = attributes
 		glyphs = OdometerGlyph.glyphs(for: number)
-		digitRuns = includeDigitRuns ? Self.digitSymbols.map { AttributedString($0, attributes: attributes) } : []
 		digitCount = number.reduce(0) { $1.isWholeNumber ? $0 + 1 : $0 }
 	}
 	

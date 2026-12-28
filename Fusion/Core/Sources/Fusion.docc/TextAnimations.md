@@ -28,7 +28,7 @@ animate(to:) ----------------------------------------------+
 | `.counting` | `Tween` on key `value` | Rebuilds the number only when the truncated value changes | Default style. |
 | `.scramble` | `Tween` on key `progress` | Rebuilds the whole number on every tick | Digits settle left to right. Costliest per frame. |
 | `.numericText` | SwiftUI `contentTransition(.numericText(value:))` | Done by SwiftUI | Fewest app-side frame updates. |
-| `.odometer(stagger:)` | SwiftUI animation per digit | Digit columns of ten runs each | Built once per value change. Each digit is delayed by its position times `stagger`. |
+| `.odometer(stagger:)` | Core Animation per digit | One layer per character, with a cached image of the ten digits | Built once per value change. Each digit is delayed by its position times `stagger`. |
 | `.wave(amplitude:)` | `WaveTextRenderer` driven by a cycle counter | Done in the renderer | Needs iOS 18, tvOS 18, or visionOS 2. Other platforms use `numericText`. |
 
 `Tween`-based styles (`counting`, `scramble`) use `fps` and `duration`. The other styles use `duration` and the easing curve only.

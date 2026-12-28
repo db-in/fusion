@@ -6,6 +6,7 @@ import Foundation
 import Testing
 @testable import Fusion
 #if canImport(UIKit) && !os(watchOS)
+import SwiftUI
 import UIKit
 
 // MARK: - Definitions -
@@ -112,19 +113,20 @@ extension FusionSuite {
 		}
 		
 		@Test
-		func segments_ShouldPrecomputeGlyphsAndDigitRuns() {
-			let segments = TextAnimationSegments(NSAttributedString(string: "1,024"), locale: Locale(identifier: "en_US"), includeDigitRuns: true)
+		func segments_ShouldPrecomputeGlyphsAndCountDigits() {
+			let segments = TextAnimationSegments(NSAttributedString(string: "1,024"), locale: Locale(identifier: "en_US"))
 			#expect(segments.glyphs.map(\.id) == [4, 3, 2, 1, 0])
-			#expect(segments.digitRuns.count == 10)
 			#expect(segments.digitCount == 4)
-			#expect(String(segments.digitRuns[7].characters) == "7")
 		}
 		
-		@Test
-		func segments_WithoutDigitRuns_ShouldSkipTheDigitTable() {
-			let segments = TextAnimationSegments(NSAttributedString(string: "1,024"), locale: Locale(identifier: "en_US"))
-			#expect(segments.digitRuns.isEmpty)
-			#expect(segments.glyphs.count == 5)
+		@Test @MainActor
+		func odometer_WithMinimumScaleFactor_ShouldShrinkToTheProposedWidth() {
+			let segments = TextAnimationSegments(NSAttributedString(string: "$1,234,567.89", attributes: [.font: UIFont.systemFont(ofSize: 40)]),
+												 locale: Locale(identifier: "en_US"))
+			let odometer = OdometerText(segments: segments, motion: .init(ease: .linear, duration: 0.1, stagger: 0))
+			let natural = UIHostingController(rootView: odometer).sizeThatFits(in: .init(width: 1_000, height: 200))
+			let narrow = UIHostingController(rootView: odometer.minimumScaleFactor(0.5)).sizeThatFits(in: .init(width: natural.width * 0.75, height: 200))
+			#expect(abs(narrow.width - natural.width * 0.75) <= 1)
 		}
 		
 		@Test

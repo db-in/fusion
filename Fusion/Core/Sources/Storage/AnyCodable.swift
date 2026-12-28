@@ -40,7 +40,7 @@ import Foundation
 ///
 /// ## Behind the scenes
 ///
-/// 1. Decoding tries `String`, `Bool`, an object, an array, `Int`, `Double`, and then `null`, in that order. Any other value throws.
+/// 1. Decoding tries `null`, `String`, `Bool`, `Int`, `Double`, an object, and then an array, in that order. Any other value throws.
 /// 2. Objects and arrays are stored as native `[String: Any]` and `[Any]` containers that hold unwrapped values, not nested wrappers.
 /// 3. The subscript performs one dynamic cast to a dictionary and one dictionary lookup.
 /// 4. `map(to:keyPath:)` splits the key path with a regular expression, walks dictionaries by key and arrays by index, and decodes the selected value with `Decodable.load(jsonObject:)`.
@@ -138,20 +138,20 @@ extension AnyCodable : Codable {
 
 		let container = try decoder.singleValueContainer()
 
-		if let content = try? container.decode(String.self) {
+		if container.decodeNil() {
+			value = nil
+		} else if let content = try? container.decode(String.self) {
 			value = content
 		} else if let content = try? container.decode(Bool.self) {
+			value = content
+		} else if let content = try? container.decode(Int.self) {
+			value = content
+		} else if let content = try? container.decode(Double.self) {
 			value = content
 		} else if let content = try? container.decode([String: AnyCodable].self) {
 			value = content.mapValues { $0.value }
 		} else if let content = try? container.decode([AnyCodable].self) {
 			value = content.map { $0.value }
-		} else if let content = try? container.decode(Int.self) {
-			value = content
-		} else if let content = try? container.decode(Double.self) {
-			value = content
-		} else if container.decodeNil() {
-			value = nil
 		} else {
 			throw DecodingError.dataCorruptedError(in: container, debugDescription: "")
 		}

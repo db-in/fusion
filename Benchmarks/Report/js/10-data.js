@@ -137,6 +137,12 @@ const CATALOG = {
 		how: "2,000 key-path maps into a small Codable.",
 		why: "Dynamic JSON / heterogeneous payloads."
 	},
+	testAnyCodableDecodeArrayOf500: {
+		feature: "AnyCodable decode",
+		measures: "AnyCodable.load(data:) for 500 mixed-type objects",
+		how: "20 decodes of a 500-element array.",
+		why: "Schema-less payloads try each JSON type in turn, so the decode order sets the cost."
+	},
 	testSHA256OfOneKilobyte: {
 		feature: "SHA-256",
 		measures: "Data.sha256()",
