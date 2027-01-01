@@ -12,7 +12,6 @@ public extension Bundle {
 // MARK: - Properties
 	
 	private struct ScannedBundles {
-		var images: UInt32 = 0
 		var checked: Set<Bundle> = []
 		var bundles: [Bundle] = []
 	}
@@ -20,6 +19,15 @@ public extension Bundle {
 	private static let scannedBundles = ThreadSafe<ScannedBundles>(wrappedValue: .init())
 	
 	private static let hintsStorage = ThreadSafe<[Bundle]>(wrappedValue: [.main])
+	
+	private static let loadedFrameworks: [Bundle] = {
+		(0..<_dyld_image_count()).compactMap { index in
+			guard let name = _dyld_get_image_name(index) else { return nil }
+			let path = String(cString: name)
+			guard !path.contains("/System/Library/"), let end = path.range(of: ".framework/", options: .backwards) else { return nil }
+			return Bundle(path: path[..<end.lowerBound] + ".framework")
+		}
+	}()
 	
 	private var isAppBundle: Bool {
 		let path = bundlePath
@@ -39,16 +47,13 @@ public extension Bundle {
 		}
 	}
 	
-	/// Returns the bundles from `Bundle.allBundles` and `Bundle.allFrameworks`, without Apple system bundles and `lproj` bundles.
+	/// Returns the bundles from `Bundle.allBundles` and the loaded frameworks, without Apple system bundles and `lproj` bundles.
 	///
-	/// The list only grows. Each read lists `Bundle.allBundles`, and also `Bundle.allFrameworks` after an image is loaded, then checks only the bundles it has not seen and adds them at the end.
+	/// The list only grows. The loaded frameworks are listed once, on the first read. Each read lists `Bundle.allBundles`, then checks only the bundles it has not seen and adds them at the end.
 	/// - Complexity: O(*b*), where *b* is the number of loaded bundles. The path of each bundle is read only once.
 	static var allOthers: [Bundle] {
-		let images = _dyld_image_count()
-		let hasNewImages = scannedBundles.wrappedValue.images != images
-		let loaded = hasNewImages ? allBundles + allFrameworks : allBundles
+		let loaded = allBundles + loadedFrameworks
 		return scannedBundles.mutate { scanned in
-			if hasNewImages { scanned.images = images }
 			let added = loaded.filter { scanned.checked.insert($0).inserted && $0.isAppBundle }
 			scanned.bundles += added
 			return scanned.bundles
