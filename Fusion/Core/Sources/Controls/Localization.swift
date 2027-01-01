@@ -3,7 +3,6 @@
 //
 
 import Foundation
-import MachO
 
 // MARK: - Extension - NotificationCenter
 
@@ -40,15 +39,10 @@ public extension Bundle {
 	private struct LocalizedCache {
 		var generation: Int = 0
 		var values: [LocalizedKey : String?] = [:]
+		var languages: [String : (searched: Int, bundles: [Bundle])] = [:]
 	}
 	
-	private static let scannedFrameworks = ThreadSafe<(images: UInt32, bundles: [Bundle])>(wrappedValue: (0, []))
-	
-	private var isAppBundle: Bool { !bundlePath.contains("/System/Library/") }
-	
 	private static let localizedLimit: Int = 8_192
-	
-	private static let cachedLanguages = ThreadSafe<[String : [Bundle]]>(wrappedValue: [:])
 	
 	private static let localizedCache = ThreadSafe<LocalizedCache>(wrappedValue: .init())
 	
@@ -58,64 +52,44 @@ public extension Bundle {
 		flushLocalizedStrings()
 	}
 	
-	private static let hintsStorage = ThreadSafe<[Bundle]>(wrappedValue: [])
-	
-	/// The bundles scanned first when resolving localized resources, such as language, image, or URL bundles.
-	///
-	/// Setting `hints` clears the localized string cache, so the new order applies to the next lookup. Use ``registering(_:at:)`` to add one bundle without replacing the whole array.
-	/// - Complexity: O(1) to read the array. Setting it costs time proportional to the number of cached strings, which is at most 8,192.
-	static var hints: [Bundle] {
-		get { hintsStorage.wrappedValue }
-		set {
-			hintsStorage.wrappedValue = newValue
-			flushLocalizedStrings()
-		}
-	}
-	
-	/// Returns the bundles from `Bundle.allBundles` followed by `Bundle.allFrameworks`, without Apple system bundles.
-	///
-	/// Each read builds a new array, so store the result if you read it in a loop.
-	/// - Complexity: O(*b*), where *b* is the number of app bundles and frameworks, plus one scan of all frameworks after an image is loaded.
-	static var allOthers: [Bundle] {
-		let images = _dyld_image_count()
-		var scanned = scannedFrameworks.wrappedValue
-		if scanned.images != images {
-			scanned = (images, allFrameworks.filter(\.isAppBundle))
-			scannedFrameworks.wrappedValue = scanned
-		}
-		return allBundles.filter(\.isAppBundle) + scanned.bundles
-	}
-	
-	/// Returns ``hints`` followed by ``allOthers``. An Apple system bundle is included only when it is in ``hints``.
-	///
-	/// Each read builds a new array, so store the result if you read it in a loop.
-	/// - Complexity: O(*h* + *b*), where *h* is the number of ``hints`` and *b* is the number of app bundles and frameworks.
-	static var allAvailable: [Bundle] { hints + allOthers }
+	internal static var localizedGeneration: Int { localizedCache.wrappedValue.generation }
 	
 	/// The language codes that the main bundle ships localizations for, such as `"en"` or `"ar"`.
 	///
 	/// The set is built once, the first time it is read, from `Bundle.main.localizations`. `Locale.preferredLanguage` matches the user's languages against it.
 	static var languageSet: Set<String> = { Set(main.localizations) }()
 	
-// MARK: - Exposed Methods
-	
-	/// Clears the language bundles and the localized string cache.
-	///
-	/// Call it when the bundles that provide localizations change at runtime. The next lookup scans the bundles again.
-	/// - Complexity: O(*k*), where *k* is the number of cached strings, because the string cache is cleared.
-	static func flushCachedLanguages() {
-		cachedLanguages.wrappedValue = [:]
-		flushLocalizedStrings()
-	}
-	
-	internal static var localizedGeneration: Int { localizedCache.wrappedValue.generation }
+// MARK: - Protected Methods
 	
 	internal static func flushLocalizedStrings() {
 		localizedCache.mutate {
 			$0.generation &+= 1
 			$0.values.removeAll(keepingCapacity: true)
+			$0.languages.removeAll(keepingCapacity: true)
 		}
 	}
+	
+	private static func lookUpLocalizedString(language: String, key: String, table: String?) -> String? {
+		languageBundles(for: language).firstMap { $0.localizedString(forKey: key, table: table) }
+	}
+	
+	private static func languageBundles(for language: String) -> [Bundle] {
+		let (cached, generation) = localizedCache.mutate { ($0.languages[language], $0.generation) }
+		let others = allOthers
+		if let cached, cached.searched == others.count { return cached.bundles }
+		
+		let hinted = hints
+		let found = cached?.bundles ?? hinted.compactMap { $0.languages(for: language) }
+		let unsearched = others.dropFirst(cached?.searched ?? 0).filter { !hinted.contains($0) }
+		let bundles = found + unsearched.compactMap { $0.languages(for: language) }
+		localizedCache.mutate {
+			guard $0.generation == generation else { return }
+			$0.languages[language] = (others.count, bundles)
+		}
+		return bundles
+	}
+	
+// MARK: - Exposed Methods
 	
 	/// Returns the `<code>.lproj` bundle inside the receiver, or `nil` if that folder does not exist.
 	///
@@ -143,25 +117,18 @@ public extension Bundle {
 	
 	/// Returns the localized string for a key in the `<language>.lproj` folder of this bundle.
 	///
-	/// A successful lookup records the language bundle in the language cache, so later lookups for the same language check it first.
-	///
 	/// - Parameters:
 	///   - language: The language code alpha-2.
 	///   - key: The key for a string in the specified table.
 	///   - table: The receiver's string table to search.
 	/// - Returns: A localized version of the string designated by `key`, `table`, and the language `code`, or `nil` if the key is not found.
 	func localizedString(language: String, key: String, table: String?) -> String? {
-		guard
-			let languageBundle = languages(for: language),
-			let value = languageBundle.localizedString(forKey: key, table: table)
-		else { return nil }
-		Self.cachedLanguages.mutate { $0[language, default: []].appendOnce(languageBundle) }
-		return value
+		languages(for: language)?.localizedString(forKey: key, table: table)
 	}
 	
 	/// Returns the localized string for a key, searching every bundle the app can see.
 	///
-	/// The search checks the language cache, then the bundles in ``allAvailable``, in order. The first bundle that has a value wins. Results, including misses, are cached by language, key, and table, up to 8,192 entries. When the cache is full it is cleared.
+	/// The search checks the `<language>.lproj` bundles of ``allAvailable``, in order. They are found once per language and cached. The first bundle that has a value wins. Results, including misses, are cached by language, key, and table, up to 8,192 entries. When the cache is full it is cleared.
 	///
 	/// The cache is cleared when the locale changes, when ``hints`` or `String.localizableTable` is set, or when ``flushCachedLanguages()`` is called. A table name that contains `nocache` skips the cache.
 	///
@@ -188,34 +155,6 @@ public extension Bundle {
 			$0.values[cacheKey] = .some(resolved)
 		}
 		return resolved
-	}
-	
-	private static func lookUpLocalizedString(language: String, key: String, table: String?) -> String? {
-		let value = cachedLanguages.wrappedValue[language]?.firstMap({ $0.localizedString(forKey: key, table: table) })
-		let find: (Bundle) -> String? = { $0.localizedString(language: language, key: key, table: table) }
-		return value ?? allAvailable.firstMap(find)
-	}
-	
-	/// Adds a bundle to ``hints`` so that it is scanned first when resolving localized resources.
-	///
-	/// A bundle already in ``hints`` is not added twice. When `index` is given, the existing entry is moved to that position. The localized string cache is cleared.
-	///
-	/// - Parameters:
-	///   - bundle: The bundle to register.
-	///   - index: Optional position in ``hints``. When `nil`, the bundle is appended once at the end.
-	/// - Returns: The same `bundle`, for call chaining.
-	/// - Complexity: O(*h*), where *h* is the number of ``hints``, because the uniqueness check scans the array.
-	@discardableResult
-	static func registering(_ bundle: Bundle, at index: Int? = nil) -> Bundle {
-		hintsStorage.mutate { hints in
-			if let index {
-				hints.insertOnce(bundle, at: index)
-			} else {
-				hints.appendOnce(bundle)
-			}
-		}
-		flushLocalizedStrings()
-		return bundle
 	}
 }
 
@@ -247,15 +186,6 @@ public extension String {
 	/// - Complexity: O(1).
 	var codeISO2: String { prefix(2).lowercased() }
 	
-	/// Returns this identifier if `set` contains it, otherwise its two-letter code if `set` contains that.
-	///
-	/// For example, `"zh-TW"` matches a set that contains `"zh-TW"`, and `"en-US"` matches a set that contains `"en"`.
-	///
-	/// - Parameter set: The language codes to match against, such as `Bundle.languageSet`.
-	/// - Returns: The matching code, or `nil` if neither form is in `set`.
-	/// - Complexity: O(1) on average.
-	func matchingLanguage(in set: Set<String>) -> String? { [self, codeISO2].first(where: set.contains) }
-	
 	/// The key that this string was localized from, or `nil` if the string was not localized.
 	///
 	/// ``localized(for:count:table:)`` stores the original key on the returned string. Localizing that result again keeps the first key.
@@ -267,6 +197,15 @@ public extension String {
 // MARK: - Protected Methods
 	
 // MARK: - Exposed Methods
+	
+	/// Returns this identifier if `set` contains it, otherwise its two-letter code if `set` contains that.
+	///
+	/// For example, `"zh-TW"` matches a set that contains `"zh-TW"`, and `"en-US"` matches a set that contains `"en"`.
+	///
+	/// - Parameter set: The language codes to match against, such as `Bundle.languageSet`.
+	/// - Returns: The matching code, or `nil` if neither form is in `set`.
+	/// - Complexity: O(1) on average.
+	func matchingLanguage(in set: Set<String>) -> String? { [self, codeISO2].first(where: set.contains) }
 	
 	/// Shorthand for ``localized(for:count:table:)``, so that `myKey(for: "pt")` returns the Portuguese value of `myKey`.
 	///
@@ -381,6 +320,8 @@ public extension Locale {
 		return .init(grouping: allLocales) { $0.currencyIdentifier.uppercased() }
 	}()
 	
+// MARK: - Constructors
+	
 	/// Creates a locale that uses the given currency.
 	///
 	/// Among the locales that use `currencyCode`, the first one whose language matches `languageCode` is chosen. If none matches, the first locale with that currency is used.
@@ -394,6 +335,8 @@ public extension Locale {
 		guard let locale = locales?.first(where: { languageCode.contains($0.languageCodeISO2) }) ?? locales?.first else { return nil }
 		self = locale
 	}
+	
+// MARK: - Exposed Methods
 	
 	/// Returns a copy of this locale with a different language and the same region.
 	///

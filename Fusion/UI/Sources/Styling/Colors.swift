@@ -148,8 +148,8 @@ public extension UIColor {
 		Bundle.allAvailable.firstMap { .init(named: named, in: $0, compatibleWith: trait) } ?? .init(named: named)
 	}
 	
-	private static func color(named: String, bundle: Bundle, trait: UITraitCollection?) -> UIColor? {
-		.init(named: named, in: bundle, compatibleWith: trait) ?? inAnyBundle(named, trait: trait)
+	private static func color(named: String, bundle: Bundle?, trait: UITraitCollection?) -> UIColor? {
+		bundle.flatMap { UIColor(named: named, in: $0, compatibleWith: trait) } ?? inAnyBundle(named, trait: trait)
 	}
 
 // MARK: - Exposed Methods
@@ -272,10 +272,10 @@ public extension UIColor {
 	
 	/// Retrieves a `UIColor` by name from the asset catalogs, with an optional in-memory cache.
 	///
-	/// The lookup tries `bundleHint` first, then every bundle in `Bundle.allAvailable`, then the main bundle.
+	/// The lookup tries `bundleHint` when given, then `Bundle.hints`, which holds the main bundle by default, and every other bundle in `Bundle.allAvailable`.
 	/// If no color matches, the result is `.black`.
 	///
-	/// When `allowCache` is `true`, the first color found is stored under the key `UIColor-<name>` and returned on later calls.
+	/// When `allowCache` is `true`, the first color found is stored under the key `UIColor-<name>` and returned on later calls, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called.
 	/// The key does not include `bundleHint` or `trait`, so a later call with a different trait returns the color that the first call cached.
 	///
 	/// ```swift
@@ -285,15 +285,15 @@ public extension UIColor {
 	/// - Parameters:
 	///   - named: The name of the color resource to load.
 	///   - allowCache: A Boolean value indicating whether to cache the color once found. Defaults to `true`.
-	///   - bundleHint: The first bundle to search for the color resource. Defaults to `.main`.
+	///   - bundleHint: A bundle to search before `Bundle.hints`. Defaults to `nil`.
 	///   - trait: The `UITraitCollection` used to pick the color variant. Defaults to `.current`.
 	/// - Returns: The `UIColor` for the name, or `.black` when it is not found.
 	/// - Complexity: O(1) on a cache hit. On a miss, the cost grows with the number of bundles searched.
 	/// - Important: The cache is guarded by `InMemoryCache`, but the read and the write are separate locked calls. Two threads that miss at the same time can both load the color, and the last write wins.
 	///   The default `trait` reads `UITraitCollection.current`, so pass an explicit trait when calling from a background thread.
-	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle = .main, trait: UITraitCollection? = .current) -> UIColor {
+	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle? = nil, trait: UITraitCollection? = .current) -> UIColor {
 		guard allowCache else { return color(named: named, bundle: bundleHint, trait: trait) ?? .black }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: color(named: named, bundle: bundleHint, trait: trait)) ?? .black
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: color(named: named, bundle: bundleHint, trait: trait)) ?? .black
 	}
 	
 	/// Creates a color with random red, green, and blue components.
@@ -452,8 +452,8 @@ public extension Color {
 		Bundle.allAvailable.firstMap { .init(named, bundle: $0).nilIfClear } ?? .init(named)
 	}
 	
-	private static func color(named: String, bundle: Bundle) -> Color? {
-		.init(named, bundle: bundle).nilIfClear ?? inAnyBundle(named)
+	private static func color(named: String, bundle: Bundle?) -> Color? {
+		bundle.flatMap { Color(named, bundle: $0).nilIfClear } ?? inAnyBundle(named)
 	}
 
 // MARK: - Exposed Methods
@@ -461,7 +461,7 @@ public extension Color {
 	/// Retrieves a SwiftUI `Color` by name from the asset catalogs, with an optional in-memory cache.
 	///
 	/// On UIKit platforms, this forwards to `UIColor.anyColor(named:allowCache:bundleHint:trait:)` and wraps the result.
-	/// Elsewhere, it searches `bundleHint` and then every bundle in `Bundle.allAvailable`, treating a color with zero alpha as missing.
+	/// Elsewhere, it searches `bundleHint` when given and then every bundle in `Bundle.allAvailable`, treating a color with zero alpha as missing.
 	/// A name that cannot be found returns `.black`.
 	///
 	/// ```swift
@@ -471,16 +471,16 @@ public extension Color {
 	/// - Parameters:
 	///   - named: The name of the color resource to load.
 	///   - allowCache: A Boolean value indicating whether to cache the color once found. Defaults to `true`.
-	///   - bundleHint: The first bundle to search for the color resource. Defaults to `.main`.
+	///   - bundleHint: A bundle to search before `Bundle.hints`. Defaults to `nil`.
 	/// - Returns: The `Color` for the name, or `.black` when it is not found.
 	/// - Complexity: O(1) on a cache hit. On a miss, the cost grows with the number of bundles searched.
 	/// - Important: The cache is guarded by `InMemoryCache`, and a miss can be loaded twice when two threads race. The cache key is `UIColor-<name>` on UIKit platforms and `Color-<name>` elsewhere.
-	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle = .main) -> Color {
+	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle? = nil) -> Color {
 #if canImport(UIKit) && !os(watchOS)
 		return Color(uiColor: .anyColor(named: named, allowCache: allowCache, bundleHint: bundleHint))
 #else
 		guard allowCache else { return color(named: named, bundle: bundleHint) ?? .black }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: color(named: named, bundle: bundleHint)) ?? .black
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: color(named: named, bundle: bundleHint)) ?? .black
 #endif
 	}
 }

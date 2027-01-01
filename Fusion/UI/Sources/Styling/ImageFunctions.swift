@@ -41,8 +41,8 @@ public extension UIImage {
 		Bundle.hints.firstMap { .init(named: named, in: $0, with: nil) } ?? .init(systemName: named)?.template ?? Bundle.allOthers.firstMap { .init(named: named, in: $0, with: nil) }
 	}
 	
-	private static func image(named: String, bundle: Bundle) -> UIImage? {
-		let image = UIImage(named: named, in: bundle, with: nil) ?? inAnyBundle(named)
+	private static func image(named: String, bundle: Bundle?) -> UIImage? {
+		let image = bundle.flatMap { UIImage(named: named, in: $0, with: nil) } ?? inAnyBundle(named)
 		image?.accessibilityIdentifier = named
 		return image
 	}
@@ -51,9 +51,9 @@ public extension UIImage {
 	
 	/// Returns the image with the given name, looked up across the available bundles and cached in memory.
 	///
-	/// The lookup order is `bundleHint`, then the configured hint bundles, then an SF Symbol with the same name, and then the remaining bundles.
+	/// The lookup order is `bundleHint` when given, then `Bundle.hints`, which holds the main bundle by default, an SF Symbol with the same name, and then the remaining bundles.
 	/// Application bundles are searched before frameworks. The result's `accessibilityIdentifier` is set to `named`.
-	/// The cache key is the name only, so a later call with a different `bundleHint` returns the image that was cached first.
+	/// The cache key is the name only, so a later call with a different `bundleHint` returns the image that was cached first, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called.
 	///
 	/// ## Usage
 	///
@@ -64,13 +64,13 @@ public extension UIImage {
 	/// - Parameters:
 	///   - named: The name of the image resource.
 	///   - allowCache: Indicates if cache can be used to optimize loading. The default value is `true`.
-	///   - bundleHint: A given bundle to be the first try for the given resource. Default is `main`.
+	///   - bundleHint: A bundle to search before `Bundle.hints`. Default is `nil`.
 	/// - Returns: An image object, if available; otherwise, a system image or an empty image.
 	/// - Complexity: O(b) lookups across the bundle list on a cache miss. A cache hit is a single `InMemoryCache` lookup.
 	/// - SeeAlso: `UIImage.anyImage(named:allowCache:bundleHint:trait:)`
-	static func anyImageNonTrait(named: String, allowCache: Bool = true, bundleHint: Bundle = .main) -> UIImage {
+	static func anyImageNonTrait(named: String, allowCache: Bool = true, bundleHint: Bundle? = nil) -> UIImage {
 		guard allowCache else { return image(named: named, bundle: bundleHint) ?? .init() }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: image(named: named, bundle: bundleHint)) ?? .init()
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: image(named: named, bundle: bundleHint)) ?? .init()
 	}
 }
 #endif
@@ -90,8 +90,8 @@ public extension UIImage {
 		Bundle.hints.firstMap { .init(named: named, in: $0, compatibleWith: trait) } ?? .init(systemName: named)?.template ?? Bundle.allOthers.firstMap { .init(named: named, in: $0, compatibleWith: trait) }
 	}
 	
-	private static func image(named: String, bundle: Bundle, trait: UITraitCollection?) -> UIImage? {
-		let image = UIImage(named: named, in: bundle, compatibleWith: trait) ?? inAnyBundle(named, trait: trait)
+	private static func image(named: String, bundle: Bundle?, trait: UITraitCollection?) -> UIImage? {
+		let image = bundle.flatMap { UIImage(named: named, in: $0, compatibleWith: trait) } ?? inAnyBundle(named, trait: trait)
 		image?.accessibilityIdentifier = named
 		return image
 	}
@@ -112,16 +112,16 @@ public extension UIImage {
 	 /// - Parameters:
 	 ///   - named: The name of the image resource.
 	 ///   - allowCache: Indicates if cache can be used to optimize loading. The default value is `true`.
-	 ///   - bundleHint: A given bundle to be the first try for the given resource. Default is `main`.
+	 ///   - bundleHint: A bundle to search before `Bundle.hints`. Default is `nil`.
 	 ///   - trait: A given `UITraitCollection`. Default is `UITraitCollection.preferredLocaleDirection`.
 	 /// - Returns: An image object, if available; otherwise, a system image or an empty image.
 	 /// - SeeAlso: `UIImage.anyImageNonTrait(named:allowCache:bundleHint:)`
 	 static func anyImage(named: String,
 						  allowCache: Bool = true,
-						  bundleHint: Bundle = .main,
+						  bundleHint: Bundle? = nil,
 						  trait: UITraitCollection = .preferredLocaleDirection) -> UIImage {
 		 guard allowCache else { return image(named: named, bundle: bundleHint, trait: trait) ?? .init() }
-		 return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: image(named: named, bundle: bundleHint, trait: trait)) ?? .init()
+		 return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: image(named: named, bundle: bundleHint, trait: trait)) ?? .init()
 	 }
 	
 // MARK: - Exposed Methods

@@ -201,17 +201,17 @@ public extension KeyPath {
 /// Resource lookup across the app and its frameworks.
 public extension Bundle {
 	
-	/// Finds a resource by its full file name, first in the given bundle and then in every available bundle.
+	/// Finds a resource by its full file name, first in the given bundle and then in every available bundle: the hints, which hold the main bundle by default, and then the others.
 	///
 	/// The name is matched exactly, including the extension, because the lookup passes no extension. Use it when a resource might live in the app or in a framework bundle.
 	///
 	/// - Parameters:
 	///   - named: The file name of the resource, such as `logo.png`.
-	///   - bundle: The first bundle to search.
+	///   - bundle: A bundle to search before `Bundle.hints`. Defaults to `nil`.
 	/// - Returns: The URL of the first match, or `nil` if no bundle contains the file.
 	/// - Complexity: O(b), where b is the number of bundles searched.
-	static func url(named: String, bundle: Bundle) -> URL? {
-		bundle.url(forResource: named, withExtension: nil) ?? Bundle.allAvailable.firstMap({ $0.url(forResource: named, withExtension: nil) })
+	static func url(named: String, bundle: Bundle? = nil) -> URL? {
+		bundle?.url(forResource: named, withExtension: nil) ?? Bundle.allAvailable.firstMap({ $0.url(forResource: named, withExtension: nil) })
 	}
 }
 

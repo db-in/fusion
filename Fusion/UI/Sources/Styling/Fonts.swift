@@ -226,7 +226,7 @@ public extension UIFont {
 /// ## Behind the scenes
 ///
 /// 1. ``fontName`` looks up the file name in a static dictionary of PostScript names.
-/// 2. On a miss, `generateName()` finds the file with `Bundle.url(named:bundle:)`, searching the main bundle first and then all available bundles.
+/// 2. On a miss, `generateName()` finds the file with `Bundle.url(named:bundle:)`, searching the hint bundles, which hold the main bundle by default, and then the others.
 /// 3. It reads the data, creates a `CGFont`, and unregisters and re-registers the font with CoreText.
 /// 4. It stores the PostScript name in the dictionary, so later reads are a dictionary lookup.
 /// 5. ``font`` tries `UIFont(name:size:)`. If that fails, it runs step 2 again and falls back to `UIFont.systemFont(ofSize:)`.
@@ -243,7 +243,7 @@ public struct FontLoader {
 	
 // MARK: - Properties
 	
-	private static var inMemory: [String : String] = [:]
+	private static var inMemory: [String : (reference: String, name: String)] = [:]
 	
 	/// The file name of the font in the bundle, including its extension.
 	public let file: String
@@ -253,10 +253,13 @@ public struct FontLoader {
 	
 	/// The font's PostScript name, or an empty string when the file cannot be loaded.
 	///
-	/// The name is read from memory after the first successful load. When the file is missing, the lookup runs again on every access.
+	/// The name is read from memory after the first successful load, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called. When the file is missing, the lookup runs again on every access.
 	///
 	/// - Complexity: O(1) after the first successful load.
-	public var fontName: String { Self.inMemory[file] ?? generateName() }
+	public var fontName: String {
+		guard let cached = Self.inMemory[file], cached.reference == Bundle.resourceReference else { return generateName() }
+		return cached.name
+	}
 	
 	/// The font at ``size``, or the system font of the same size when the file cannot be loaded.
 	///
@@ -286,8 +289,10 @@ public struct FontLoader {
 	
 	private func generateName() -> String {
 		
+		let reference = Bundle.resourceReference
+		
 		guard
-			let url = Bundle.url(named: file, bundle: .main),
+			let url = Bundle.url(named: file),
 			let data = try? Data(contentsOf: url),
 			let provider = CGDataProvider(data: data as CFData),
 			let font = CGFont(provider)
@@ -295,9 +300,10 @@ public struct FontLoader {
 		
 		CTFontManagerUnregisterGraphicsFont(font, nil)
 		CTFontManagerRegisterGraphicsFont(font, nil)
-		Self.inMemory[file] = font.postScriptName as? String ?? ""
+		let name = font.postScriptName as? String ?? ""
+		Self.inMemory[file] = (reference, name)
 		
-		return fontName
+		return name
 	}
 }
 #endif
