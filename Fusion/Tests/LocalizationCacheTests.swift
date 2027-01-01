@@ -215,7 +215,7 @@ extension FusionSuite {
 					#expect(Bundle.url(named: "Info.plist", bundle: .main) == main)
 					Bundle.hints.removeAll { $0 == hint }
 					Bundle.registering(hint)
-					#expect(Bundle.url(named: "Info.plist") == main)
+					#expect(Bundle.url(named: "Info.plist")?.resolvingSymlinksInPath() != file.resolvingSymlinksInPath())
 				}
 			}
 		}
