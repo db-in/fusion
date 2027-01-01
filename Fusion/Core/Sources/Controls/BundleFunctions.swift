@@ -19,8 +19,6 @@ public extension Bundle {
 	
 	private static let scannedBundles = ThreadSafe<ScannedBundles>(wrappedValue: .init())
 	
-	private static let resourceGeneration = ThreadSafe<Int>(wrappedValue: 0)
-	
 	private static let hintsStorage = ThreadSafe<[Bundle]>(wrappedValue: [.main])
 	
 	private var isAppBundle: Bool {
@@ -28,24 +26,22 @@ public extension Bundle {
 		return !path.contains("/System/Library/") && !path.hasSuffix(".lproj")
 	}
 	
-	internal static var resourceReference: String { String(resourceGeneration.wrappedValue) }
-	
 	/// The bundles scanned first when resolving localized resources, such as language, image, or URL bundles.
 	///
 	/// It starts with the main bundle. Insert a bundle before it to override the main bundle, append one to use it as a fallback, or remove the main bundle.
-	/// Setting `hints` clears the localized string cache, and cached colors, images, and font names are looked up again, so the new order applies to the next lookup. Use ``registering(_:at:)`` to add one bundle without replacing the whole array.
+	/// Setting `hints` clears the localized string cache, so the new order applies to the next string lookup. Cached colors, images, and font names are kept. Use ``registering(_:at:)`` to add one bundle without replacing the whole array.
 	/// - Complexity: O(1) to read the array. Setting it costs time proportional to the number of cached strings, which is at most 8,192.
 	static var hints: [Bundle] {
 		get { hintsStorage.wrappedValue }
 		set {
 			hintsStorage.wrappedValue = newValue
-			flushResources()
+			flushLocalizedStrings()
 		}
 	}
 	
 	/// Returns the bundles from `Bundle.allBundles` and `Bundle.allFrameworks`, without Apple system bundles and `lproj` bundles.
 	///
-	/// The list only grows. Each read lists `Bundle.allBundles`, and also `Bundle.allFrameworks` after an image is loaded, then checks only the bundles it has not seen and adds them at the end. ``flushCachedLanguages()`` starts the list again.
+	/// The list only grows. Each read lists `Bundle.allBundles`, and also `Bundle.allFrameworks` after an image is loaded, then checks only the bundles it has not seen and adds them at the end.
 	/// - Complexity: O(*b*), where *b* is the number of loaded bundles. The path of each bundle is read only once.
 	static var allOthers: [Bundle] {
 		let images = _dyld_image_count()
@@ -65,27 +61,11 @@ public extension Bundle {
 	/// - Complexity: O(*h* + *b*), where *h* is the number of ``hints`` and *b* is the number of app bundles and frameworks.
 	static var allAvailable: [Bundle] { hints + allOthers }
 	
-// MARK: - Protected Methods
-	
-	private static func flushResources() {
-		resourceGeneration.mutate { $0 &+= 1 }
-		flushLocalizedStrings()
-	}
-	
 // MARK: - Exposed Methods
-	
-	/// Clears the bundle list, the language bundles, and the localized string cache. Cached colors, images, and font names are looked up again.
-	///
-	/// Call it when the resources that bundles provide change at runtime. The next lookup scans the bundles again.
-	/// - Complexity: O(*k*), where *k* is the number of cached strings, because the string cache is cleared.
-	static func flushCachedLanguages() {
-		scannedBundles.wrappedValue = .init()
-		flushResources()
-	}
 	
 	/// Adds a bundle to ``hints`` so that it is scanned first when resolving localized resources.
 	///
-	/// A bundle already in ``hints`` is not added twice. When `index` is given, the existing entry is moved to that position. The localized string cache is cleared, and cached colors, images, and font names are looked up again.
+	/// A bundle already in ``hints`` is not added twice. When `index` is given, the existing entry is moved to that position. The localized string cache is cleared. Cached colors, images, and font names are kept.
 	///
 	/// - Parameters:
 	///   - bundle: The bundle to register.
@@ -101,7 +81,7 @@ public extension Bundle {
 				hints.appendOnce(bundle)
 			}
 		}
-		flushResources()
+		flushLocalizedStrings()
 		return bundle
 	}
 }

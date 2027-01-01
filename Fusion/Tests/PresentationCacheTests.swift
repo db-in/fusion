@@ -102,8 +102,7 @@ extension FusionSuite {
 		func anyColor_WithAMissingName_ShouldNotCacheTheMiss() {
 			let name = "missing-\(UUID().uuidString)"
 			#expect(UIColor.anyColor(named: name) == .black)
-			let stored: UIColor? = InMemoryCache.get(key: "UIColor-\(name)", reference: Bundle.resourceReference)
-			#expect(stored == nil)
+			#expect(InMemoryCache.getRaw(key: "UIColor-\(name)") == nil)
 			#expect(UIColor.anyColor(named: name) == .black)
 		}
 		
@@ -111,8 +110,7 @@ extension FusionSuite {
 		func anyImage_WithAMissingName_ShouldNotCacheTheMiss() {
 			let name = "missing-\(UUID().uuidString)"
 			#expect(UIImage.anyImage(named: name).size == .zero)
-			let stored: UIImage? = InMemoryCache.get(key: "UIImage-\(name)", reference: Bundle.resourceReference)
-			#expect(stored == nil)
+			#expect(InMemoryCache.getRaw(key: "UIImage-\(name)") == nil)
 			#expect(UIImage.anyImageNonTrait(named: name).size == .zero)
 		}
 		

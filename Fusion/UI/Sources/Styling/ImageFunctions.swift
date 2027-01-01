@@ -53,7 +53,7 @@ public extension UIImage {
 	///
 	/// The lookup order is `bundleHint` when given, then `Bundle.hints`, which holds the main bundle by default, an SF Symbol with the same name, and then the remaining bundles.
 	/// Application bundles are searched before frameworks. The result's `accessibilityIdentifier` is set to `named`.
-	/// The cache key is the name only, so a later call with a different `bundleHint` returns the image that was cached first, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called.
+	/// The cache key is the name only, so a later call with a different `bundleHint` returns the image that was cached first.
 	///
 	/// ## Usage
 	///
@@ -70,7 +70,7 @@ public extension UIImage {
 	/// - SeeAlso: `UIImage.anyImage(named:allowCache:bundleHint:trait:)`
 	static func anyImageNonTrait(named: String, allowCache: Bool = true, bundleHint: Bundle? = nil) -> UIImage {
 		guard allowCache else { return image(named: named, bundle: bundleHint) ?? .init() }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: image(named: named, bundle: bundleHint)) ?? .init()
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: image(named: named, bundle: bundleHint)) ?? .init()
 	}
 }
 #endif
@@ -121,7 +121,7 @@ public extension UIImage {
 						  bundleHint: Bundle? = nil,
 						  trait: UITraitCollection = .preferredLocaleDirection) -> UIImage {
 		 guard allowCache else { return image(named: named, bundle: bundleHint, trait: trait) ?? .init() }
-		 return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: image(named: named, bundle: bundleHint, trait: trait)) ?? .init()
+		 return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: image(named: named, bundle: bundleHint, trait: trait)) ?? .init()
 	 }
 	
 // MARK: - Exposed Methods

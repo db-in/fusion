@@ -285,36 +285,32 @@ extension FusionSuite {
 		func anyColor_OnASecondCall_ShouldComeFromTheCache() {
 			let name = "cached-\(UUID().uuidString)"
 #if canImport(UIKit) && !os(watchOS)
-			InMemoryCache.set(key: "UIColor-\(name)", reference: Bundle.resourceReference, newValue: UIColor.red)
+			InMemoryCache.set(key: "UIColor-\(name)", newValue: UIColor.red)
 			#expect(UIColor.anyColor(named: name) == .red)
 #else
-			InMemoryCache.set(key: "Color-\(name)", reference: Bundle.resourceReference, newValue: Color.red)
+			InMemoryCache.set(key: "Color-\(name)", newValue: Color.red)
 			#expect(Color.anyColor(named: name) == .red)
 #endif
 		}
 		
 		@Test
-		func anyColor_WhenAHintIsRegisteredOrTheCacheIsFlushed_ShouldLookUpAgain() throws {
+		func anyColor_WhenAHintIsRegisteredOrTheLanguagesAreFlushed_ShouldStayCached() throws {
 			let name = "cached-\(UUID().uuidString)"
 			let runtime = RuntimeBundle()
 			try runtime.write(["unused": "unused"], language: "en")
 #if canImport(UIKit) && !os(watchOS)
-			let store = { _ = InMemoryCache.set(key: "UIColor-\(name)", reference: Bundle.resourceReference, newValue: UIColor.red) }
+			InMemoryCache.set(key: "UIColor-\(name)", newValue: UIColor.red)
 			let isCached = { UIColor.anyColor(named: name) == .red }
 #else
-			let store = { _ = InMemoryCache.set(key: "Color-\(name)", reference: Bundle.resourceReference, newValue: Color.red) }
+			InMemoryCache.set(key: "Color-\(name)", newValue: Color.red)
 			let isCached = { Color.anyColor(named: name) == .red }
 #endif
-			store()
-			#expect(isCached())
 			
 			withHint(runtime) {
-				#expect(!isCached())
-				store()
 				#expect(isCached())
 				
 				Bundle.flushCachedLanguages()
-				#expect(!isCached())
+				#expect(isCached())
 			}
 		}
 #endif
@@ -327,14 +323,13 @@ extension FusionSuite {
 			
 			let first = UIImage.anyImage(named: name)
 			#expect(first.size != .zero)
-			let stored: UIImage? = InMemoryCache.get(key: "UIImage-\(name)", reference: Bundle.resourceReference)
-			#expect(stored === first)
+			#expect(InMemoryCache.getRaw(key: "UIImage-\(name)") as? UIImage === first)
 			#expect(UIImage.anyImage(named: name) === first)
 			#expect(UIImage.anyImageNonTrait(named: name) === first)
 		}
 		
 		@Test
-		func anyImage_WhenAHintIsRegistered_ShouldUseTheImageOfTheNewHint() throws {
+		func anyImage_WhenAHintIsRegisteredOrTheLanguagesAreFlushed_ShouldStayCached() throws {
 			let name = "hinted-\(UUID().uuidString)"
 			let first = RuntimeBundle()
 			let second = RuntimeBundle()
@@ -349,7 +344,9 @@ extension FusionSuite {
 			withHint(first) {
 				#expect(UIImage.anyImage(named: name).size.width == 2)
 				withHint(second) {
-					#expect(UIImage.anyImage(named: name).size.width == 4)
+					Bundle.flushCachedLanguages()
+					#expect(UIImage.anyImage(named: name).size.width == 2)
+					#expect(UIImage.anyImage(named: name, allowCache: false).size.width == 4)
 				}
 			}
 		}
@@ -374,10 +371,9 @@ extension FusionSuite {
 				#expect(root.urlLookups.wrappedValue == lookups)
 				
 				Bundle.hints = Bundle.hints
+				Bundle.flushCachedLanguages()
 				#expect(loader.fontName == first)
-				#expect(root.urlLookups.wrappedValue == lookups + 1)
-				#expect(loader.fontName == first)
-				#expect(root.urlLookups.wrappedValue == lookups + 1)
+				#expect(root.urlLookups.wrappedValue == lookups)
 			}
 		}
 #endif

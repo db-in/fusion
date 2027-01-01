@@ -243,7 +243,7 @@ public struct FontLoader {
 	
 // MARK: - Properties
 	
-	private static var inMemory: [String : (reference: String, name: String)] = [:]
+	private static var inMemory: [String : String] = [:]
 	
 	/// The file name of the font in the bundle, including its extension.
 	public let file: String
@@ -253,13 +253,10 @@ public struct FontLoader {
 	
 	/// The font's PostScript name, or an empty string when the file cannot be loaded.
 	///
-	/// The name is read from memory after the first successful load, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called. When the file is missing, the lookup runs again on every access.
+	/// The name is read from memory after the first successful load. When the file is missing, the lookup runs again on every access.
 	///
 	/// - Complexity: O(1) after the first successful load.
-	public var fontName: String {
-		guard let cached = Self.inMemory[file], cached.reference == Bundle.resourceReference else { return generateName() }
-		return cached.name
-	}
+	public var fontName: String { Self.inMemory[file] ?? generateName() }
 	
 	/// The font at ``size``, or the system font of the same size when the file cannot be loaded.
 	///
@@ -289,8 +286,6 @@ public struct FontLoader {
 	
 	private func generateName() -> String {
 		
-		let reference = Bundle.resourceReference
-		
 		guard
 			let url = Bundle.url(named: file),
 			let data = try? Data(contentsOf: url),
@@ -300,10 +295,9 @@ public struct FontLoader {
 		
 		CTFontManagerUnregisterGraphicsFont(font, nil)
 		CTFontManagerRegisterGraphicsFont(font, nil)
-		let name = font.postScriptName as? String ?? ""
-		Self.inMemory[file] = (reference, name)
+		Self.inMemory[file] = font.postScriptName as? String ?? ""
 		
-		return name
+		return fontName
 	}
 }
 #endif

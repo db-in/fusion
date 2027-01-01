@@ -275,7 +275,7 @@ public extension UIColor {
 	/// The lookup tries `bundleHint` when given, then `Bundle.hints`, which holds the main bundle by default, and every other bundle in `Bundle.allAvailable`.
 	/// If no color matches, the result is `.black`.
 	///
-	/// When `allowCache` is `true`, the first color found is stored under the key `UIColor-<name>` and returned on later calls, until `Bundle.hints` changes or `Bundle.flushCachedLanguages()` is called.
+	/// When `allowCache` is `true`, the first color found is stored under the key `UIColor-<name>` and returned on later calls.
 	/// The key does not include `bundleHint` or `trait`, so a later call with a different trait returns the color that the first call cached.
 	///
 	/// ```swift
@@ -293,7 +293,7 @@ public extension UIColor {
 	///   The default `trait` reads `UITraitCollection.current`, so pass an explicit trait when calling from a background thread.
 	static func anyColor(named: String, allowCache: Bool = true, bundleHint: Bundle? = nil, trait: UITraitCollection? = .current) -> UIColor {
 		guard allowCache else { return color(named: named, bundle: bundleHint, trait: trait) ?? .black }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: color(named: named, bundle: bundleHint, trait: trait)) ?? .black
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: color(named: named, bundle: bundleHint, trait: trait)) ?? .black
 	}
 	
 	/// Creates a color with random red, green, and blue components.
@@ -480,7 +480,7 @@ public extension Color {
 		return Color(uiColor: .anyColor(named: named, allowCache: allowCache, bundleHint: bundleHint))
 #else
 		guard allowCache else { return color(named: named, bundle: bundleHint) ?? .black }
-		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", reference: Bundle.resourceReference, newValue: color(named: named, bundle: bundleHint)) ?? .black
+		return InMemoryCache.getOrSet(key: "\(Self.self)-\(named)", newValue: color(named: named, bundle: bundleHint)) ?? .black
 #endif
 	}
 }

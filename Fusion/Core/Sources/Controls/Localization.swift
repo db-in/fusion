@@ -91,6 +91,14 @@ public extension Bundle {
 	
 // MARK: - Exposed Methods
 	
+	/// Clears the language bundles and the localized string cache. Cached colors, images, and font names are kept.
+	///
+	/// Call it when localized strings change at runtime. The next string lookup reads them again.
+	/// - Complexity: O(*k*), where *k* is the number of cached strings, because the string cache is cleared.
+	static func flushCachedLanguages() {
+		flushLocalizedStrings()
+	}
+	
 	/// Returns the `<code>.lproj` bundle inside the receiver, or `nil` if that folder does not exist.
 	///
 	/// The folder is located with `path(forResource:ofType:)`, so each call checks the file system.
