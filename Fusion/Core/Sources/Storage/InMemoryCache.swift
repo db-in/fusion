@@ -63,6 +63,8 @@ import Foundation
 /// 5. ``getOrSet(key:reference:newValue:)`` calls ``get(key:reference:)`` and, on a miss, ``set(key:reference:newValue:)``.
 ///    The two steps take the lock separately.
 /// 6. ``flush(key:)`` and ``flushAll()`` remove entries, so the next read misses.
+/// 7. Each flush raises the `removals` counter. A storage load compares it before caching, so a load that was already
+///    running during a flush does not cache its outdated result.
 ///
 /// ## Thread safety
 ///
@@ -92,6 +94,7 @@ public struct InMemoryCache {
 	private struct Store {
 		var data: [String : Any] = [:]
 		var references: [String : String] = [:]
+		var removals = 0
 	}
 
 	@ThreadSafe
@@ -190,7 +193,20 @@ public struct InMemoryCache {
 	
 	static func getOrLoad<T>(key: String, load: () -> T?) -> T? {
 		if let value = getRaw(key: key) as? T { return value }
-		return load().flatMap { set(key: key, newValue: $0) }
+		return loadMissing(key: key, load: load)
+	}
+	
+	@inline(never)
+	private static func loadMissing<T>(key: String, load: () -> T?) -> T? {
+		let removals = _store.mutate { $0.removals }
+		guard let loaded = load() else { return nil }
+		return _store.mutate {
+			guard $0.removals == removals else { return $0.data[key] as? T ?? loaded }
+			let current = $0.data.updateValue(loaded, forKey: key) as? T
+			guard $0.references.removeValue(forKey: key) == nil, let current else { return loaded }
+			$0.data[key] = current
+			return current
+		}
 	}
 	
 	/// Removes the cached value and its reference for a key, so the next read misses.
@@ -201,6 +217,7 @@ public struct InMemoryCache {
 		_store.mutate {
 			$0.data[key] = nil
 			$0.references[key] = nil
+			$0.removals &+= 1
 		}
 	}
 
@@ -211,6 +228,7 @@ public struct InMemoryCache {
 		_store.mutate {
 			$0.data.removeAll()
 			$0.references.removeAll()
+			$0.removals &+= 1
 		}
 	}
 }

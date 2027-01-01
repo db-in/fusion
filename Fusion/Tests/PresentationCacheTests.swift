@@ -14,6 +14,18 @@ import UIKit
 
 // MARK: - Type -
 
+private struct SlowDecode : Codable {
+	
+	static let decodes = ThreadSafe(wrappedValue: 0)
+	
+	init() { }
+	
+	init(from decoder: Decoder) throws {
+		Self.decodes.mutate { $0 += 1 }
+		Thread.sleep(forTimeInterval: 0.2)
+	}
+}
+
 extension FusionSuite {
 	
 	@Suite
@@ -28,6 +40,41 @@ extension FusionSuite {
 			#expect(InMemoryCache.getOrLoad(key: key, load: load) == nil)
 			#expect(InMemoryCache.getOrLoad(key: key, load: load) == nil)
 			#expect(loads.wrappedValue == 2)
+		}
+		
+		@Test
+		func fileValue_WithConcurrentMisses_ShouldDecodeOnce() {
+			let key = IndexedKey(rawValue: "decode-\(UUID().uuidString)")
+			IndexedFileStorage.set(SlowDecode(), forKey: key)
+			IndexedFileStorage.flushPendingWrites()
+			InMemoryCache.flush(key: IndexedFileStorage.namespace(key))
+			
+			DispatchQueue.concurrentPerform(iterations: 8) { _ in
+				let value: SlowDecode? = IndexedFileStorage.value(forKey: key)
+				#expect(value != nil)
+			}
+			
+			#expect(SlowDecode.decodes.wrappedValue == 1)
+			IndexedFileStorage.remove(keys: [key])
+		}
+		
+		@Test
+		func getOrLoad_WhenTheKeyIsWrittenDuringTheLoad_ShouldKeepTheNewValue() {
+			let key = "load-\(UUID().uuidString)"
+			let load = { () -> String? in InMemoryCache.set(key: key, newValue: "new"); return "old" }
+			
+			#expect(InMemoryCache.getOrLoad(key: key, load: load) == "new")
+			#expect(InMemoryCache.getRaw(key: key) as? String == "new")
+		}
+		
+		@Test
+		func getOrLoad_WhenTheKeyIsRemovedDuringTheLoad_ShouldNotCacheTheOldValue() {
+			let key = "load-\(UUID().uuidString)"
+			let load = { () -> String? in InMemoryCache.flush(key: key); return "old" }
+			
+			_ = InMemoryCache.getOrLoad(key: key, load: load)
+			
+			#expect(InMemoryCache.getRaw(key: key) == nil)
 		}
 		
 		@Test

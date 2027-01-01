@@ -150,7 +150,8 @@ public struct Stored<Parent : DataManageable, Value : Codable> {
 /// ## Thread safety
 ///
 /// The wrapper holds no state of its own. It inherits the thread safety of ``DataManageable/value(forKey:)``. When
-/// several threads read a cold key at once, each may load from the Storage.
+/// several threads read a cold key at once, each may load from the Storage, but readers of the same `FileManager` file
+/// share one decode while it runs.
 ///
 /// ## Performance
 ///
@@ -253,7 +254,8 @@ public struct StoredReadOnly<Parent : DataManageable, Value : Codable> {
 ///
 /// The cache, the pending writes, the key index and the binding registry each sit behind a lock, so every method can
 /// be called from any thread. Pending writes are queued in the order they are registered, and the last value wins.
-/// Two threads that miss the cache for the same key can both read the Storage, and the cache keeps the last result.
+/// Two threads that miss the cache for the same key can both read the Storage, and the cache keeps one result. With
+/// `FileManager`, threads that read the same file content share one decode while it runs.
 /// Bound closures for typed values run on the main queue. Stream bindings are yielded on the thread that calls
 /// ``set(_:forKey:)``. ``flushPendingWrites()`` blocks the calling thread until the background queue drains, so avoid
 /// calling it on the main thread while an animation or a scroll is running.
@@ -400,8 +402,8 @@ public extension DataManageable {
 	
 	/// Stores a value under a given key, replacing any previous value.
 	///
-	/// The value is cached first, so reads see it at once. The write to the `Storage` then follows the key's policy:
-	/// throttled, queued in the background, or direct. Every bound closure of the key runs last, including for `nil`,
+	/// A value is cached first, so reads see it at once, and `nil` clears the cached value after the write. The write to
+	/// the `Storage` follows the key's policy: throttled, queued in the background, or direct. Every bound closure of the key runs last, including for `nil`,
 	/// which removes the value. With `notifiesOnlyOnChange(forKey:)` enabled, an unchanged value returns early.
 	///
 	/// - Parameters:
@@ -417,7 +419,7 @@ public extension DataManageable {
 			if previous != nil || !Storage.shared.isTracked(key: namespace), isSameValue(value, previous) { return }
 		}
 		
-		InMemoryCache.set(key: namespace, newValue: value)
+		if value != nil { InMemoryCache.set(key: namespace, newValue: value) }
 		Storage.shared.track(key: namespace, isStored: value != nil)
 		let interval = throttleInterval(forKey: key)
 		let write = { Storage.shared.set(value, forKey: namespace) }
@@ -429,6 +431,7 @@ public extension DataManageable {
 		} else {
 			write()
 		}
+		if value == nil { InMemoryCache.flush(key: namespace) }
 		send(forKey: key, value: value)
 	}
 	

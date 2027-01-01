@@ -162,24 +162,20 @@ extension FusionSuite {
 		}
 		
 		@Test
-		func localizableBundles_ShouldSkipSystemBundlesThatAreNotHints() {
-			let hints = Bundle.hints
-			let searched = Bundle.localizableBundles.filter { !hints.contains($0) }
-			
-			#expect(Bundle.allOthers.contains { $0.bundlePath.contains("/System/Library/") })
-			#expect(!searched.contains { $0.bundlePath.contains("/System/Library/") })
+		func allOthers_ShouldSkipSystemBundles() {
+			#expect(!Bundle.allOthers.contains { $0.bundlePath.contains("/System/Library/") })
 		}
 		
 		@Test
-		func localizableBundles_ShouldIncludeABundleLoadedAfterTheFirstRead() throws {
+		func allOthers_ShouldIncludeABundleLoadedAfterTheFirstRead() throws {
 			let runtime = RuntimeBundle()
 			defer { runtime.cleanUp() }
-			_ = Bundle.localizableBundles
+			_ = Bundle.allOthers
 			
 			try runtime.write(["loaded_later_key": "Loaded later"], language: "en")
 			let bundle = try #require(runtime.bundle)
 			
-			#expect(Bundle.localizableBundles.contains(bundle))
+			#expect(Bundle.allOthers.contains(bundle))
 		}
 		
 		@Test
@@ -190,7 +186,7 @@ extension FusionSuite {
 			try withHint(runtime) {
 				let bundle = try #require(runtime.bundle)
 				#expect(bundle.bundlePath.contains("/System/Library/"))
-				#expect(Bundle.localizableBundles.contains(bundle))
+				#expect(Bundle.allAvailable.contains(bundle))
 				#expect("system_hint_key".localized(for: "en", table: runtime.table) == "From system path")
 			}
 		}

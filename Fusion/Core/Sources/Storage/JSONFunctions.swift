@@ -484,6 +484,29 @@ public extension Encodable {
 	}
 }
 
+// MARK: - Type - FileDecodes
+
+private enum FileDecodes {
+	
+	private static let running = ThreadSafe<[(key: String, data: Data, result: ThreadSafe<Any?>)]>(wrappedValue: [])
+	
+	static func share<T>(key: String, data: Data, decode: () -> T?) -> T? {
+		let shared = running.mutate { running in
+			if let same = running.first(where: { $0.key == key && $0.data == data }) { return same.result }
+			let result = ThreadSafe<Any?>(wrappedValue: nil)
+			running.append((key, data, result))
+			return result
+		}
+		return shared.mutate { result in
+			if let value = result as? T { return value }
+			let decoded = decode()
+			result = decoded
+			running.mutate { $0.removeAll { $0.result === shared } }
+			return decoded
+		}
+	}
+}
+
 // MARK: - Extension - Decodable
 
 /// JSON loading, file reading, and file removal for any `Decodable` type.
@@ -541,7 +564,7 @@ public extension Decodable {
 		let validKey = key ?? "\(self)"
 		let url = FileManager.default.appGroup.appendingPathComponent(validKey.hash.description, isDirectory: false)
 		guard FileManager.default.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) else { return nil }
-		guard let result =  load(data: Data(base64Encoded: data) ?? data) else {
+		guard let result = FileDecodes.share(key: validKey, data: data, decode: { load(data: Data(base64Encoded: data) ?? data) }) else {
 			Logger.global.log(basic: "❌ Key load failed: \(validKey) - File: \(url)")
 			return nil
 		}
